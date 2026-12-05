@@ -133,7 +133,8 @@ html, body { overflow: hidden; }
   rotate: calc((var(--i) - (var(--n) - 1) / 2) * var(--rot));
   transform-origin: 50% 150%;
 }
-.seat.me.folded .fan .card { filter: brightness(.5) saturate(.6); }
+/* your own cards once you fold: clearly out of the hand, still easy to read for the rest of it */
+.seat.me.folded .fan .card { filter: brightness(.82) saturate(.55); opacity: .9; }
 /* a fold: the cards go face down toward the middle and fade, and the fold mark comes up where they
    were (--te: how far into it the fold is, so drawing the table again does not start it over); your
    own cards stay, darkening */
@@ -260,22 +261,35 @@ html, body { overflow: hidden; }
 
 /* ---------- bets and the dealer button ---------- */
 /* money on the felt stays readable: bets sit above the boxes and chat */
-.bet {
+.bet, .chipfly {
   position: absolute; transform: translate(-50%, -50%); z-index: 4;
   font: 700 max(12px, calc(var(--u) * 1.65))/1 var(--num); color: var(--chip-ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em;
   background: var(--chip); padding: .44em .9em .42em; border-radius: 999px; white-space: nowrap;
   box-shadow: 0 calc(var(--u) * .15) calc(var(--u) * .55) rgb(0 0 0 / .3);
 }
-.table-area.portrait .bet { font-size: max(12px, calc(var(--u) * 2)); }
-/* the dealer button rides on the right edge of the dealer's box */
+.table-area.portrait .bet, .table-area.portrait .chipfly { font-size: max(12px, calc(var(--u) * 2)); }
+/* chips on the move (table.js, moveChips): a bet sliding out from its player, bets swept into the pot at
+   the end of a street, the pot pushed to whoever won it. --te is how far into it the move is, so drawing
+   the table again goes on from there; --fw waits, --fd lasts. */
+.bet.slide { animation: bet-in .3s cubic-bezier(.2, .7, .3, 1) both; animation-delay: calc(var(--te, 0ms) * -1); }
+@keyframes bet-in { from { translate: var(--sx, 0px) var(--sy, 0px); scale: .72; opacity: .35; } }
+.chipfly { pointer-events: none; animation: chip-fly var(--fd, .34s) cubic-bezier(.45, 0, .25, 1) both; animation-delay: calc(var(--fw, 0ms) - var(--te, 0ms)); }
+.chipfly.sweep { z-index: 3; }
+.chipfly.push { z-index: 7; }
+@keyframes chip-fly { 0% { opacity: 1; } 78% { opacity: 1; } to { translate: var(--tx, 0px) var(--ty, 0px); scale: .8; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .bet.slide { animation: none; } .chipfly { display: none; } }
+/* the dealer button sits on the top right corner of the box, over it, where it is easy to see */
 .plate .dbtn {
-  position: absolute; right: 0; top: 50%; transform: translate(55%, -50%); z-index: 5;
-  width: max(18px, calc(var(--u) * 2.5)); height: max(18px, calc(var(--u) * 2.5)); border-radius: 50%;
-  background: #fff; color: var(--brass);
-  display: grid; place-items: center; font: 700 max(10px, calc(var(--u) * 1.3))/1 var(--ui);
+  position: absolute; right: 0; top: 0; transform: translate(36%, -42%); z-index: 6;
+  width: max(20px, calc(var(--u) * 2.9)); height: max(20px, calc(var(--u) * 2.9)); border-radius: 50%;
+  background: #fff; color: var(--brass); border: max(1.5px, calc(var(--u) * .2)) solid rgb(10 132 255 / .35);
+  display: grid; place-items: center; font: 800 max(11px, calc(var(--u) * 1.5))/1 var(--ui);
   box-shadow: 0 calc(var(--u) * .25) calc(var(--u) * .8) rgb(0 0 0 / .45);
 }
-.table-area.portrait .plate .dbtn { width: max(18px, calc(var(--u) * 3)); height: max(18px, calc(var(--u) * 3)); font-size: max(10px, calc(var(--u) * 1.6)); }
+.table-area.portrait .plate .dbtn { width: max(20px, calc(var(--u) * 3.3)); height: max(20px, calc(var(--u) * 3.3)); font-size: max(11px, calc(var(--u) * 1.75)); }
+/* a countdown along the top edge moves left of it, and so does the last action */
+.plate:has(> .dbtn) .c30 { right: calc(var(--u) * 3.6); }
+.plate:has(> .dbtn) > .tag { margin-left: calc(var(--u) * -1.7); }
 
 /* ---------- middle of the table ---------- */
 .center {
@@ -788,6 +802,52 @@ button.tb-clock:hover { border-color: var(--line); }
   animation: an-in .5s cubic-bezier(.2, 1.4, .4, 1) both;
 }
 .announce.out { animation: an-out .45s ease-in both; }
+/* a vote to pause the tourney while it is open: a short card with the two buttons until you have voted,
+   then a slim line with the count. On a wide screen it sits bottom right above the buttons, where the
+   table's other votes go, so it never covers a seat; narrower, it sits over the top bar. */
+.pvote {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 45;
+  display: flex; align-items: center; gap: 18px; width: max-content; max-width: min(680px, calc(100vw - 24px));
+  padding: 8px 8px 8px 16px; border-radius: 16px; background: rgb(44 44 46 / .95); border: 1px solid var(--hair);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 12px 36px rgb(0 0 0 / .45);
+  animation: pv-in .22s ease-out;
+}
+@keyframes pv-in { from { opacity: 0; translate: 0 6px; } }
+body.pn .pvote { left: auto; right: 20px; top: auto; bottom: 196px; transform: none; max-width: 610px; }
+body.pn:not(.bar-fixed) .pvote { bottom: 70px; }
+body.pn .mybar:not(:empty) ~ .pvote { bottom: 250px; }
+body.pn:not(.bar-fixed) .mybar:not(:empty) ~ .pvote { bottom: 124px; }
+body.pn.my-turn .pvote, body.pn.rit-open .pvote { display: none; }
+body.pn .pvote:not(.slim) { gap: 20px; padding: 10px 10px 10px 20px; border-radius: 20px; }
+body.pn .pvote .pv-txt b { font-size: 17.5px; }
+body.pn .pvote .pv-txt small { font-size: 14.5px; }
+body.pn .pvote .pv-btns { gap: 8px; }
+body.pn .pvote .pv-btns .btn { padding: 13px 20px; font-size: 16.5px; border-radius: 13px; }
+body.pn .pvote .pv-slim { padding: 11px 20px; font-size: 15.5px; }
+.pvote .pv-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pvote .pv-txt b { font: 650 15px/1.25 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pvote .pv-txt small { font: 12.5px/1.3 var(--ui); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pvote .pv-btns { display: flex; gap: 6px; flex: none; }
+.pvote .pv-btns .btn { padding: 9px 16px; }
+.pvote .btn.chosen { box-shadow: 0 0 0 2px #fff inset; }
+.pvote.slim { padding: 0; border-radius: 999px; }
+.pvote .pv-slim {
+  display: block; padding: 8px 16px; border: 0; border-radius: inherit; background: none; color: var(--text);
+  font: 600 13px/1.25 var(--ui); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.pvote button.pv-slim { cursor: pointer; }
+.pvote button.pv-slim:hover { background: rgb(255 255 255 / .07); }
+body:not(.pn) .pvote {
+  position: fixed; top: 4px; left: 6px; right: 6px; transform: none; width: auto; max-width: 560px; margin: 0 auto;
+  gap: 10px; padding: 5px 5px 5px 12px; border-radius: 14px;
+}
+body:not(.pn) .pvote .pv-txt { flex: 1; }
+body:not(.pn) .pvote .pv-txt b { font-size: 14px; }
+body:not(.pn) .pvote .pv-txt small { font-size: 12px; }
+body:not(.pn) .pvote .pv-long { display: none; }
+body:not(.pn) .pvote .pv-btns .btn { padding: 10px 12px; font-size: 14px; }
+body:not(.pn) .pvote.slim { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 12px); padding: 0; }
+body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-size: 12.5px; padding: 7px 14px; }
 .announce .an-clock { width: 40px; height: 40px; flex: none; }
 .announce .an-hand { transform-origin: 20px 20px; animation: an-sweep 1.3s ease-in-out .15s 1 both; }
 .announce .an-txt b { display: block; font: 900 20px/1.1 var(--ui); white-space: nowrap; }
@@ -987,7 +1047,9 @@ body.pn .pn-info {
 .pn-bomb small { font: 600 13px/1 var(--num); margin-bottom: 2px; }
 .pn-bomb.hot { color: #ff9f0a; }
 .pn-row2 { display: flex; align-items: center; gap: 8px; }
-.pn-notes { display: flex; gap: 6px; align-items: center; margin-right: 4px; }
+/* the game's notes (a tourney's level and pool, 7-2, the straddle, the clock) wrap onto a second line
+   rather than reach left over the seats at the top of the table */
+.pn-notes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-items: center; margin-right: 4px; max-width: 310px; }
 .pn-notes .tb-clock { padding: 4px 8px; border-radius: 8px; }
 .pn-tool {
   width: 52px; height: 52px; display: grid; place-items: center; padding: 0; cursor: pointer;

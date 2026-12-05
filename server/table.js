@@ -23,6 +23,8 @@ export const DELAYS = {
   street: 1400, runoutFirst: 2900, runout: 2950, runBreak: 1000, showdown: 1400,
   afterPreflopFold: 3000, afterUncontested: 9000, afterShowdown: 9000, perExtraRun: 1500, perExtraBoard: 1000,
   rit: 45000, ritSettle: 15000, autoAct: 400, away: 5000, call: 30 * 60000,
+  // a vote to pause a tourney stays open this long, and a player asks again only after pauseAgain
+  pauseVote: 30000, pauseAgain: 3 * 60000,
   // a player who loses their last chip has 10 seconds to rebuy before the next deal
   rebuy: 10000,
   // a bomb pot's moment on the table (its animation) before the first player's clock starts, and then
@@ -261,6 +263,10 @@ export class Table {
     this.settings = migrateSettings(data.settings);
     this.status = data.status || 'waiting';
     this.paused = !!data.paused;
+    // a pause the players voted for, and who it is for: they (or the host) start the game again
+    this.pausedFor = data.pausedFor || null;
+    this.pauseVote = null;
+    this.pauseAsked = new Map();
     this.handNumber = data.handNumber || 0;
     this.buttonSeat = data.buttonSeat ?? null;
     this.revealedThrough = data.revealedThrough || 0;
@@ -418,7 +424,7 @@ export class Table {
       buttonSeat: this.buttonSeat, revealedThrough: this.revealedThrough, session: this.session,
       rotation: this.rotation, handsSinceBomb: this.handsSinceBomb, ledger: this.ledger,
       requests: this.requests, endedAt: this.endedAt, logSeq: this.logSeq, unit: this.unit, leftWith: this.leftWith, tourney: this.tourney,
-      lastHandEndedAt: this.lastHandEndedAt,
+      lastHandEndedAt: this.lastHandEndedAt, pausedFor: this.pausedFor,
       fairPending: this.fair ? savedCommitment(this.fair.pending) : undefined,
       players: [...this.players.values()].map((p) => ({
         userId: p.userId, name: p.name, seat: p.seat, stack: p.stack, sittingOut: p.sittingOut,
@@ -1138,17 +1144,110 @@ export class Table {
 
   hostPause(host, value) {
     this.requireHost(host);
-    // a tourney's level clock stops while the game is paused
+    if (value && this.pauseVote) this.endPauseVote(false, true);
+    this.setPause(value, value ? (this.hand && this.hand.phase !== 'done' ? 'The host paused the game; it will stop after this hand' : 'The host paused the game') : 'The host resumed the game');
+  }
+
+  // A pause, by the host or by a vote: no hand is dealt after the one in progress, and a tourney's level
+  // clock stops at once. text: the line in the log.
+  setPause(value, text) {
     const t = this.tourney;
     if (this.isTourney && t.started) {
       if (value && !this.paused && t.levelEndsAt !== null) { t.levelLeft = Math.max(0, t.levelEndsAt - Date.now()); t.levelEndsAt = null; }
       if (!value && this.paused && t.levelLeft !== null) { t.levelEndsAt = Date.now() + t.levelLeft; t.levelLeft = null; }
     }
     this.paused = !!value;
-    this.log(value ? (this.hand && this.hand.phase !== 'done' ? 'The host paused the game; it will stop after this hand' : 'The host paused the game') : 'The host resumed the game', 'game');
+    if (!value) this.pausedFor = null;
+    this.log(text, 'game');
     this.snapshot();
     if (!value) this.maybeStartHand();
     this.broadcast();
+  }
+
+  // ---------- a vote to pause a tourney ----------
+  // A player in a tourney who has to step out for a bit asks the table. Everyone seated, there and in it
+  // answers; more than half saying yes (the one asking counts) pauses the game after this hand, its
+  // level clock at once, until that player or the host starts it again. No majority within 30 seconds
+  // is a no. One vote at a time, and a player asks again only after a few minutes.
+  pauseVoters() {
+    return [...this.players.values()].filter((p) => p.seat !== null && !p.sittingOut && !p.away && this.isConnected(p.userId));
+  }
+
+  askPause(user) {
+    if (!this.isTourney) fail('Only a tourney can be paused by a vote; the host pauses other games');
+    if (this.status !== 'running') fail('The game is not running');
+    if (this.paused) fail('The game is already paused');
+    const p = this.players.get(user.id);
+    if (!p || p.seat === null) fail('Only players at the table can ask for a pause');
+    if (this.pauseVote) fail('There is a vote to pause already');
+    const last = this.pauseAsked.get(user.id);
+    if (last && Date.now() - last < DELAYS.pauseAgain) fail('You asked a moment ago; try again in a few minutes');
+    this.pauseAsked.set(user.id, Date.now());
+    const voters = new Set(this.pauseVoters().map((x) => x.userId));
+    voters.add(user.id);
+    this.pauseVote = { by: user.id, name: p.name, voters: [...voters], yes: [user.id], no: [], until: Date.now() + DELAYS.pauseVote };
+    this.timers.pauseVote = setTimeout(this.safe(() => { this.timers.pauseVote = null; if (this.pauseVote) this.endPauseVote(false); }), DELAYS.pauseVote);
+    this.log(`${p.name} asks to pause the tourney for a few minutes`, 'game');
+    if (!this.checkPauseVote()) this.broadcast();
+    return { ok: true };
+  }
+
+  votePause(user, yes) {
+    const v = this.pauseVote;
+    if (!v) fail('There is no vote to pause now');
+    if (!v.voters.includes(user.id)) fail('Only the players at the table when it was asked vote');
+    v.yes = v.yes.filter((x) => x !== user.id);
+    v.no = v.no.filter((x) => x !== user.id);
+    (yes ? v.yes : v.no).push(user.id);
+    if (!this.checkPauseVote()) this.broadcast();
+    return { ok: true };
+  }
+
+  // true when the vote is over (passed, or can no longer pass)
+  checkPauseVote() {
+    const v = this.pauseVote;
+    const need = Math.floor(v.voters.length / 2) + 1;
+    if (v.yes.length >= need) { this.endPauseVote(true); return true; }
+    if (v.no.length > v.voters.length - need) { this.endPauseVote(false); return true; }
+    return false;
+  }
+
+  // cancelled: the host paused the game themselves, nothing to announce
+  endPauseVote(passed, cancelled = false) {
+    const v = this.pauseVote;
+    if (!v) return;
+    clearTimeout(this.timers.pauseVote);
+    this.timers.pauseVote = null;
+    this.pauseVote = null;
+    if (cancelled) return;
+    if (passed && this.status === 'running' && !this.paused) {
+      this.pausedFor = { userId: v.by, name: v.name };
+      this.setPause(true, `The table voted to pause for ${v.name}${this.hand && this.hand.phase !== 'done' ? ' after this hand' : ''}; they, or the host, start it again`);
+    } else {
+      this.log(`Not enough votes to pause for ${v.name}; the game goes on`, 'game');
+      this.broadcast();
+    }
+  }
+
+  // the player the table paused for is back (the host can start it again too, from here or the menu)
+  resumePause(user) {
+    if (!this.paused) fail('The game is not paused');
+    const f = this.pausedFor;
+    if (!(f && f.userId === user.id) && !this.isHost(user.id)) fail(`Only ${f ? f.name : 'the host'}, or the host, can start the game again`);
+    const p = this.players.get(user.id);
+    this.setPause(false, f && f.userId === user.id ? `${f.name} is back: the game goes on` : `${p ? p.name : 'The host'} started the game again`);
+    return { ok: true };
+  }
+
+  pauseVoteView(userId) {
+    const v = this.pauseVote;
+    if (!v) return null;
+    const need = Math.floor(v.voters.length / 2) + 1;
+    return {
+      by: v.by, name: v.name, until: v.until, need, of: v.voters.length, yes: v.yes.length, no: v.no.length,
+      canVote: v.voters.includes(userId) && userId !== v.by,
+      mine: v.yes.includes(userId) ? 'yes' : v.no.includes(userId) ? 'no' : null,
+    };
   }
 
   hostEnd(host) {
@@ -2037,7 +2136,7 @@ export class Table {
     if (this.status === 'ended') return 'This game has ended';
     if (this.status === 'waiting') return 'Waiting for the host to start the game';
     if (this.hand && this.hand.phase !== 'done') return null;
-    if (this.paused) return 'The game is paused';
+    if (this.paused) return this.pausedFor ? `Paused for ${this.pausedFor.name}` : 'The game is paused';
     const need = this.playersNeeded();
     const ready = this.eligiblePlayers().length;
     if (ready < need && !this.timers.next) return need > 2 ? `Waiting for ${need} players to start (${ready} ready)` : 'Waiting for players';
@@ -2130,6 +2229,7 @@ export class Table {
       serverNow: Date.now(),
       table: {
         id: this.id, name: this.name, clubId: this.clubId, clubName, status: this.status, paused: this.paused,
+        pausedFor: this.paused ? this.pausedFor : null, pauseVote: this.pauseVoteView(userId),
         handNumber: this.handNumber, ownerId: this.ownerId, settings: this.settings, decimals: this.decimals,
         session: this.session, endAfterHand: !!this.endAfterHand, revealedThrough: this.revealedThrough,
         createdAt: this.createdAt, endedAt: this.endedAt, waiting: this.waitingReason(), bombNext: this.bombNext,

@@ -1,5 +1,5 @@
 import { api, ensureIdentity } from './api.js';
-import { esc, $, $$, toast, clock } from './ui.js';
+import { esc, $, $$, toast, clock, dialog } from './ui.js';
 import { cardHTML, backHTML, slotHTML, prefs, savePrefs, applyPrefs, suitText, shortHandName, rankLabel, SUIT } from './cards.js';
 import { equity } from '/shared/equity.js';
 import { playSound, unlockSound } from './sounds.js';
@@ -178,6 +178,7 @@ function foldFirst(prev, s) {
 // held: the moment of a fold before the result (foldFirst), drawn and sounded like any state, while
 // the clock and the seal go by the real one
 function show(s, prev, held = false) {
+  if (app.foldAsk && !(s.hand?.legal && s.hand.legal.canCheck)) app.foldAsk.close();
   const first = !prev;
   // cards already on the table when the page opens are not dealt again
   app.quietDeal = first;
@@ -203,6 +204,7 @@ function show(s, prev, held = false) {
   else if (prev && prev.table.hands !== s.table.hands) H.historyRefresh();
   tableSounds(prev, s);
   announceSeats(prev, s);
+  announceVote(prev, s);
   D.onState(s);
 }
 
@@ -319,7 +321,7 @@ function overhang(z, n, me) {
 // Where everything sits, in percent of the table area. Position 0 is the bottom middle (my seat when
 // I play) and the rest go round clockwise. The bottom seat gets a little more room for its bigger cards.
 // Bets sit on the line from a seat to the middle, just clear of that seat's box and cards and inside the
-// felt; the dealer button sits beside the bet.
+// felt; the dealer button sits on the top right corner of the box.
 const ASPECT = { land: 1.72, wide: 1.95, port: 0.74, portMax: 0.8 };
 const FELT = { land: { cx: 50, cy: 48, rx: 35, ry: 32 }, wide: { cx: 50, cy: 47, rx: 35.7, ry: 34.8 }, port: { cx: 50, cy: 49, rx: 37, ry: 39 } };
 // Angles for seats with these weights around an ellipse with radii a and b, the first one at the
@@ -511,9 +513,11 @@ const PN = { w: 1650, h: 954, side: 104, top: 10, bottom: 186 };
 function resizeWide() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  // room kept under the game's notes top right (clearOfInfo), worked out again when the window changes
+  if (app.pnSize !== `${vw}x${vh}`) { app.pnSize = `${vw}x${vh}`; app.pnReserve = 0; }
   const k = Math.max(0.6, Math.min(1.7, Math.min(vw / PN.w, vh / PN.h)));
   document.body.style.setProperty('--pk', k.toFixed(4));
-  const side = PN.side * k, top = PN.top * k, bottom = PN.bottom * k;
+  const side = PN.side * k, top = PN.top * k + (app.pnReserve || 0), bottom = PN.bottom * k;
   const W = Math.max(300, Math.min(vw - 2 * side, (vh - top - bottom) * ASPECT.wide));
   const H = W / ASPECT.wide;
   els.area.style.left = ((vw - W) / 2).toFixed(1) + 'px';
@@ -543,11 +547,65 @@ function render() {
   renderTop(s);
   renderTable(s);
   renderBottom(s);
+  renderPauseVote(s);
   document.title = `${s.hand?.legal ? 'Your turn | ' : ''}${s.table.name}`;
   document.body.classList.toggle('my-turn', !!(s.hand && (s.hand.legal || (s.hand.rit && s.hand.rit.canChoose && s.hand.rit.myChoice === null))));
   S.hudRefresh();
 }
 app.render = render;
+
+// A vote to pause the tourney: a card at the top of the table while it is open, with the two answers for
+// everyone who votes (the one you gave lit), how many yes it needs and the seconds left.
+function renderPauseVote(s) {
+  const v = s.table.pauseVote;
+  let el = document.getElementById('pvote');
+  if (!v) { el?.remove(); app.pvOpen = false; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pvote';
+    el.setAttribute('role', 'status');
+  }
+  // bottom right above the buttons on a wide screen (with them, in the bar along the bottom), over the
+  // top bar when narrower
+  const host = document.body.classList.contains('pn') ? els.mybar.parentNode : els.stage;
+  if (el.parentNode !== host) host.appendChild(el);
+  // the card with the two buttons until you have voted; then, and for the one who asked, a slim line
+  // with the count (tap it to change your vote), so it covers as little of the table as it can
+  const mine = v.by === s.me.userId;
+  const full = v.canVote && (!v.mine || app.pvOpen);
+  const when = s.hand && s.hand.phase !== 'done' ? ' after this hand' : '';
+  const so = `${v.yes} of ${v.need} yes so far, <span data-vote-until="${v.until}"></span> left`;
+  el.className = `pvote${full ? '' : ' slim'}`;
+  if (full) {
+    el.innerHTML = `<div class="pv-txt"><b>${esc(v.name)} asks to pause<span class="pv-long">${when}</span></b><small><span class="pv-long">For a few minutes. </span>${so}</small></div>`
+      + `<div class="pv-btns"><button type="button" class="btn ${v.mine === 'no' ? 'chosen' : ''}" data-pvote="no" aria-pressed="${v.mine === 'no'}">Keep playing</button><button type="button" class="btn primary ${v.mine === 'yes' ? 'chosen' : ''}" data-pvote="yes" aria-pressed="${v.mine === 'yes'}">Pause</button></div>`;
+  } else {
+    const what = mine ? `You asked to pause${when}` : v.mine === 'yes' ? `You voted to pause for ${esc(v.name)}` : v.mine === 'no' ? 'You voted to keep playing' : `${esc(v.name)} asks to pause${when}`;
+    el.innerHTML = v.canVote
+      ? `<button type="button" class="pv-slim" data-pvopen title="Change your vote">${what}. ${so}</button>`
+      : `<span class="pv-slim">${what}. ${so}</span>`;
+  }
+  paintVoteClock();
+}
+function paintVoteClock() {
+  const t = now();
+  for (const el of document.querySelectorAll('[data-vote-until]')) el.textContent = `${Math.max(0, Math.ceil((Number(el.dataset.voteUntil) - t) / 1000))}s`;
+}
+
+// a vote opening, and how it came out, said across the top of the table
+function announceVote(prev, s) {
+  const was = prev?.table.pauseVote;
+  const v = s.table.pauseVote;
+  if (v && !was) {
+    if (v.by !== s.me.userId && v.canVote) playSound('ping');
+    return;
+  }
+  if (was && !v) {
+    if (s.table.paused && s.table.pausedFor) announce(`Paused for ${s.table.pausedFor.name}`, s.hand && s.hand.phase !== 'done' ? 'After this hand. The tourney clock has stopped.' : 'The tourney clock has stopped.');
+    else if (!s.table.paused) announce('No pause', 'Not enough of the table said yes', 'soft');
+  }
+  if (prev?.table.paused && !s.table.paused && prev.table.pausedFor) announce(`${prev.table.pausedFor.name} is back`, 'The game goes on', 'soft');
+}
 
 function renderTop(s) {
   const t = s.table;
@@ -581,7 +639,7 @@ function renderTop(s) {
   let status = '';
   if (t.status === 'ended') status = '<span class="pill warn">Game over</span>';
   else if (t.status === 'waiting') status = '<span class="pill soft">Not started</span>';
-  else if (t.paused) status = '<span class="pill warn">Paused</span>';
+  else if (t.paused) status = `<span class="pill warn">${t.pausedFor ? `Paused for ${esc(t.pausedFor.name)}` : 'Paused'}</span>`;
   if (t.endAfterHand) status += '<span class="pill warn">Last hand</span>';
   const ends = t.session && t.session.endsAt;
   const reqs = s.requests ? s.requests.length : 0;
@@ -639,6 +697,8 @@ const PN_ICON = {
   bell: svg('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 20.6a2.1 2.1 0 0 0 4 0"/>'),
   soundOn: svg('<path d="M4 9.3h3.6L12.2 5v14l-4.6-4.3H4z" fill="currentColor" stroke="none"/><path d="M15.6 9a4.2 4.2 0 0 1 0 6M18.2 6.4a7.8 7.8 0 0 1 0 11.2"/>'),
   soundOff: svg('<path d="M4 9.3h3.6L12.2 5v14l-4.6-4.3H4z" fill="currentColor" stroke="none"/><path d="M15.8 9.4l5 5.2M20.8 9.4l-5 5.2"/>'),
+  pause: svg('<rect x="6.5" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/>'),
+  play: svg('<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l10.6-6.8a.8.8 0 0 0 0-1.4L9.2 4.5A.8.8 0 0 0 8 5.2z" fill="currentColor" stroke="none"/>'),
   bomb: svg('<circle cx="10.5" cy="14" r="6.8" fill="currentColor" stroke="none"/><path d="M14.6 9.6l2.4-2.4M18.4 3.6v1.6M20.8 6.2h-1.6M20.4 4l-1.1 1.1"/>'),
 };
 const soundOn = () => !!(prefs.sound || prefs.tableSounds);
@@ -696,6 +756,11 @@ function pnTopHTML(s, { game, dbNow, rot, status, ends, reqs }) {
     if (st.straddle && live) side += it(`data-my="straddle" aria-pressed="${!!s.me.straddle}" title="Post a straddle, twice the big blind, whenever you are under the gun"`, 'straddle', 'Straddle', s.me.straddle ? 'on' : '');
     if (s.me.leaveAt && !s.me.leaving) side += `<button type="button" class="pn-it warn" data-my="stay" title="Take back calling it">${PN_ICON.clock}<span><b data-leave-at="${s.me.leaveAt}">--:--</b> Stay</span></button>`;
     else if (!s.me.leaving && live) side += it('data-my="call30" title="Tell the table you are leaving in 30 minutes. A pot over 1,000 starts the 30 minutes again."', 'clock', 'Call 30');
+    // a tourney: ask the table to pause while you step out, and start it again when you are back
+    if (t.tourney && t.status === 'running') {
+      if (t.paused && t.pausedFor?.userId === s.me.userId) side += it('data-my="unpause" title="You are back: start the game again"', 'play', 'Resume', 'go');
+      else if (!t.paused && !t.pauseVote) side += it('data-my="pause" title="Ask the table to pause the tourney for a few minutes while you step out"', 'pause', 'Pause');
+    }
     if (!s.me.leaving) side += it('data-my="stand" title="Stand up and leave your seat"', 'leave', 'Leave seat');
   }
   return `
@@ -1089,9 +1154,13 @@ function renderTable(s) {
   const nowMs = Date.now();
   let seats = '';
   let chips = '';
+  // where each seat's bet is now and each seat's middle, for chips on the move (moveChips)
+  const betsNow = new Map();
+  const seatAt = new Map();
   app.boxes = [];
   for (let seat = 0; seat < n; seat++) {
     const g = geo[(seat - rot + n) % n];
+    seatAt.set(seat, { x: g.x, y: g.y });
     const pos = `left:${g.x.toFixed(2)}%;top:${g.y.toFixed(2)}%`;
     const info = s.seats[seat];
     const side = g.upper ? 'upper' : 'lower';
@@ -1207,9 +1276,10 @@ function renderTable(s) {
     if (bub) bub.fresh = false;
     const vin = (s.voice || []).find((x) => x.userId === info.userId);
     app.boxes.push(g.box);
-    // a player in the hand may bet: while there is betting, the board keeps clear of that place, so it
-    // does not change size as bets come and go (once everyone is all in, the bets are in the pot)
-    if (p && h.phase === 'betting') app.boxes.push(g.bet);
+    // a player in the hand may bet: the board keeps clear of that place for the whole hand, between
+    // streets, in an all-in runout and over the result too, so it keeps one size from the deal to the
+    // next hand (it used to grow in the pause before each street's cards and shrink back as they came)
+    if (p) app.boxes.push(g.bet);
     seats += `<div class="${cls}${bubble ? ' talking' : ''}" style="${pos}" data-uid="${esc(info.userId)}" ${s.me.isHost && !isMe ? `data-player="${esc(info.userId)}" title="Host actions for ${esc(info.name)}"` : ''}>
       <div class="plate">
         ${fan}${extra}
@@ -1225,8 +1295,15 @@ function renderTable(s) {
       </div>
       ${bubble}
     </div>`;
-    if (p && p.bet > 0) chips += `<div class="bet" data-x="${g.bx.toFixed(2)}" data-y="${g.by.toFixed(2)}" data-uid="${esc(info.userId)}" style="left:${g.bx.toFixed(2)}%;top:${g.by.toFixed(2)}%">${fmt(p.bet)}</div>`;
+    if (p && p.bet > 0) {
+      // a bet just made slides out from its player to its place
+      const into = slideInto(h, seat, p.bet);
+      const from = into === null ? '' : `;--sx:${(((g.x - g.bx) / 100) * AW).toFixed(0)}px;--sy:${(((g.y - g.by) / 100) * AH).toFixed(0)}px;--te:${into}ms`;
+      chips += `<div class="bet${into === null ? '' : ' slide'}" data-x="${g.bx.toFixed(2)}" data-y="${g.by.toFixed(2)}" data-uid="${esc(info.userId)}" style="left:${g.bx.toFixed(2)}%;top:${g.by.toFixed(2)}%${from}">${fmt(p.bet)}</div>`;
+      betsNow.set(seat, { amount: p.bet, x: g.bx, y: g.by });
+    }
   }
+  chips += moveChips(h, R, betsNow, seatAt, AW, AH);
   els.seats.innerHTML = seats;
   els.chips.innerHTML = chips;
   VC.paintVoice();
@@ -1236,6 +1313,86 @@ function renderTable(s) {
   fitTags();
   fitBets();
   animateOdds();
+  clearOfInfo();
+  // where the pot is, in % of the table, for the next chips that go into it or out of it
+  const pot = els.center.querySelector('.pot');
+  if (pot && AW && AH) {
+    const A = els.area.getBoundingClientRect();
+    const r = pot.getBoundingClientRect();
+    if (r.width) app.potAt = { x: ((r.left + r.width / 2 - A.left) / A.width) * 100, y: ((r.top + r.height / 2 - A.top) / A.height) * 100 };
+  }
+}
+
+// ---------- chips on the move ----------
+// A bet slides out from its player (slideInto); at the end of a street the bets go into the pot, and at
+// the end of the hand the pot goes to whoever won it (moveChips). Each goes on from where it was when
+// the table is drawn again, as a card's deal does, and none plays for what was already there when the
+// page opened.
+const SLIDE_MS = 300, SWEEP_MS = 340, PUSH_MS = 520;
+function slideInto(h, seat, amount) {
+  const key = `bet${h.street}${seat}:${amount}`;
+  let at = app.sched?.get(key);
+  if (at === undefined) {
+    if (!fresh(key)) return null;
+    at = Date.now();
+    app.sched?.set(key, at);
+  }
+  const into = Date.now() - at;
+  return into < SLIDE_MS ? into : null;
+}
+
+// the chips flying now, as HTML for the chips layer
+function moveChips(h, R, betsNow, seatAt, AW, AH) {
+  const t = Date.now();
+  app.flights = (app.flights || []).filter((f) => f.n === h?.number && t - f.at < f.wait + f.dur);
+  const was = app.betsWere;
+  app.betsWere = h ? { n: h.number, bets: betsNow } : null;
+  if (!h || app.quietDeal || !AW) return flightsHTML(t, AW, AH);
+  const pot = app.potAt || { x: 50, y: 40 };
+  // bets gone since the last drawing, with the hand still on: swept into the pot
+  let swept = false;
+  if (was && was.n === h.number) {
+    for (const [seat, b] of was.bets) {
+      const now = betsNow.get(seat);
+      if (now && now.amount >= b.amount) continue;
+      if (!fresh(`sweep${h.street}${seat}:${b.amount}`)) continue;
+      app.flights.push({ n: h.number, at: t, wait: 0, dur: SWEEP_MS, x: b.x, y: b.y, tx: pot.x, ty: pot.y, amount: b.amount, kind: 'sweep' });
+      swept = true;
+    }
+  }
+  // the hand over: what each winner takes goes from the pot to them, once the bets are in
+  if (h.phase === 'done' && h.results) {
+    for (const [seat, amount] of R.won) {
+      const to = seatAt.get(seat);
+      if (!to || amount <= 0 || !fresh(`push${seat}`)) continue;
+      app.flights.push({ n: h.number, at: t, wait: swept ? SWEEP_MS - 80 : 60, dur: PUSH_MS, x: pot.x, y: pot.y, tx: to.x, ty: to.y, amount, kind: 'push' });
+    }
+  }
+  return flightsHTML(t, AW, AH);
+}
+function flightsHTML(t, AW, AH) {
+  return (app.flights || []).map((f) => `<div class="chipfly ${f.kind}" aria-hidden="true" style="left:${f.x.toFixed(2)}%;top:${f.y.toFixed(2)}%;--tx:${(((f.tx - f.x) / 100) * AW).toFixed(0)}px;--ty:${(((f.ty - f.y) / 100) * AH).toFixed(0)}px;--fw:${f.wait}ms;--fd:${f.dur}ms;--te:${t - f.at}ms">${fmt(f.amount)}</div>`).join('');
+}
+
+// On a wide screen the game, the blinds and their notes sit top right, over the window, and a seat at
+// the top of a wide table can reach under them: when one does, the table moves down (and so gets a
+// little smaller) just enough to clear them. It only moves down, until the window changes size, so it
+// does not grow and shrink as players come and go.
+function clearOfInfo() {
+  if (!app.wide || !document.body.classList.contains('pn')) return;
+  const rects = (sel, root = document) => [...root.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  for (let tries = 0; tries < 4; tries++) {
+    const info = rects('.pn-info .pn-game > *, .pn-info .pn-notes > *, .pn-info .pn-tool');
+    if (!info.length) return;
+    let need = 0;
+    for (const p of rects('.seat .plate, .seat .fan, .seat .dbtn', els.seats)) {
+      for (const r of info) if (hit(p, r)) need = Math.max(need, r.bottom - p.top + 8);
+    }
+    if (!need || (app.pnReserve || 0) + need > window.innerHeight * 0.3) return;
+    app.pnReserve = (app.pnReserve || 0) + need;
+    resizeWide();
+  }
 }
 
 // The board never goes under a player: where a seat's box or cards would reach over it, the middle of
@@ -1344,7 +1501,7 @@ function fitTags() {
   if (!tags.length) return;
   const hit = (a, c) => a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1;
   const rectsOf = (x, sel) => [...x.querySelectorAll(sel)].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
-  const parts = seats.map((x) => rectsOf(x, '.plate, .fan, .made, .eq, .c30'));
+  const parts = seats.map((x) => rectsOf(x, '.plate, .fan, .made, .eq, .c30, .dbtn'));
   // the bar along the top: on a computer its parts sit on their own (the bar itself takes no room),
   // so each part counts, the game and blinds, the tags under them and the buttons
   const top = els.top ? [...els.top.querySelectorAll(':scope > *, :scope > * > *')].map((el) => el.getBoundingClientRect()).filter((q) => q.width && q.height) : [];
@@ -1352,7 +1509,7 @@ function fitTags() {
     const r = tag.getBoundingClientRect();
     let n = 0;
     seats.forEach((x, i) => {
-      if (x === own) { for (const q of rectsOf(x, '.made, .eq')) if (hit(r, q)) n++; return; }
+      if (x === own) { for (const q of rectsOf(x, '.made, .eq, .dbtn')) if (hit(r, q)) n++; return; }
       for (const q of parts[i]) if (hit(r, q)) n++;
       const t = x.querySelector('.plate > .tag');
       if (t && hit(r, t.getBoundingClientRect())) n++;
@@ -1609,6 +1766,7 @@ function waitingHTML(s) {
   const t = s.table;
   let btn = '';
   if (t.status === 'waiting' && s.me.isHost) btn = '<button class="btn primary" data-host="start">Start the game</button>';
+  else if (t.status === 'running' && t.paused && t.pausedFor?.userId === s.me.userId) btn = '<button class="btn primary" data-my="unpause">I’m back: start the game</button>';
   else if (t.status === 'running' && t.paused && s.me.isHost) btn = '<button class="btn primary" data-host="resume">Resume the game</button>';
   let extra = '';
   if (t.status === 'waiting' && s.me.isHost) extra = '<small class="muted">Share this page’s link so your players can request seats.</small>';
@@ -1659,6 +1817,11 @@ function renderBottom(s) {
       if (s.table.settings.straddle && s.table.status !== 'ended') my += `<button class="btn tog ${s.me.straddle ? 'on' : ''}" data-my="straddle" aria-pressed="${!!s.me.straddle}" title="Post a straddle, twice the big blind, whenever you are under the gun">Straddle</button>`;
       if (s.me.leaveAt && !s.me.leaving) my += `<span class="status-line call30">Leaving in <b data-leave-at="${s.me.leaveAt}">--:--</b></span><button class="btn ghost" data-my="stay" title="Take back calling it">Stay</button>`;
       else if (!s.me.leaving && s.table.status !== 'ended') my += '<button class="btn" data-my="call30" title="Tell the table you are leaving in 30 minutes. A pot over 1,000 starts the 30 minutes again.">Call 30</button>';
+      const tt = s.table;
+      if (tt.tourney && tt.status === 'running') {
+        if (tt.paused && tt.pausedFor?.userId === s.me.userId) my += '<button class="btn primary" data-my="unpause">I’m back: resume</button>';
+        else if (!tt.paused && !tt.pauseVote) my += '<button class="btn" data-my="pause" title="Ask the table to pause the tourney for a few minutes while you step out">Pause</button>';
+      }
       if (!s.me.leaving) my += '<button class="btn ghost" data-my="stand">Stand up</button>';
     }
     if (s.hand && s.hand.canShow) {
@@ -1940,9 +2103,11 @@ function setRaise(to, from) {
   if (amt) amt.textContent = fmt(to);
 }
 
-async function act(type) {
+async function act(type, sure = false) {
   const L = app.state?.hand?.legal;
   if (!L) return;
+  // as on PokerNow: folding when you could check for free asks first, with Check the ready answer
+  if (type === 'fold' && L.canCheck && !sure) { askFold(); return; }
   const buttons = $$('.act', els.actions);
   buttons.forEach((b) => { b.disabled = true; });
   let payload = { type };
@@ -1960,9 +2125,24 @@ async function act(type) {
   render();
 }
 
+function askFold() {
+  if (app.foldAsk) return;
+  const dlg = dialog({
+    title: 'Fold?', className: 'narrow fold-ask',
+    body: '<p>Nobody has bet, so you can check for free.</p>',
+    foot: '<button type="button" class="btn ghost" data-fold>Fold anyway</button><button type="button" class="btn primary" data-check>Check</button>',
+    onClose: () => { if (app.foldAsk === dlg) app.foldAsk = null; },
+  });
+  app.foldAsk = dlg;
+  dlg.$('[data-check]').addEventListener('click', () => { dlg.close(); act('check'); });
+  dlg.$('[data-fold]').addEventListener('click', () => { dlg.close(); act('fold', true); });
+  setTimeout(() => dlg.$('[data-check]')?.focus(), 30);
+}
+
 // ---------- clock ----------
 function tick() {
   const t = now();
+  paintVoteClock();
   for (const el of document.querySelectorAll('[data-deadline]')) {
     const left = Number(el.dataset.deadline) - t;
     const total = Number(el.dataset.total) || 1;
@@ -2049,6 +2229,7 @@ function chatMode() {
   if (wide) { app.unread = 0; paintUnread(); }
   renderLog();
   renderPnChat();
+  if (app.state) renderPauseVote(app.state);
 }
 function toggleLog() {
   els.drawer.classList.toggle('collapsed');
@@ -2160,8 +2341,13 @@ function bindEvents() {
       else if (k === 'stay') emit('call30:cancel');
       else if (k === 'show') emit('show', {});
       else if (k === 'cancel') emit('seat:cancel');
+      else if (k === 'pause') emit('pause:ask');
+      else if (k === 'unpause') emit('pause:resume');
       return;
     }
+    const pv = e.target.closest('[data-pvote]');
+    if (pv) { app.pvOpen = false; emit('pause:vote', { yes: pv.dataset.pvote === 'yes' }); return; }
+    if (e.target.closest('[data-pvopen]')) { app.pvOpen = true; if (app.state) renderPauseVote(app.state); return; }
     if (e.target.closest('[data-sound]')) {
       const on = !soundOn();
       savePrefs({ sound: on, tableSounds: on });

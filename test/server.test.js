@@ -1022,6 +1022,78 @@ test('a tourney paid by place: one buy-in whatever is sent, no adding chips, bli
   }
 });
 
+test('a vote to pause a tourney: more than half yes pauses after the hand and stops the clock; the one it is for, or the host, starts it again', { timeout: 60000 }, async () => {
+  const keep = { ...DELAYS };
+  Object.assign(DELAYS, { pauseVote: 400, pauseAgain: 0 });
+  const bots = new Map();
+  try {
+    const a = await admin('Pia', { fund: 500000 });
+    const b = await member('Pob', null, { fund: 500000 });
+    const c = await member('Pec', null, { fund: 500000 });
+    const tourney = { on: true, buyIn: 1000, buyIns: 1, lastRebuyLevel: 0, levelMinutes: 20, levels: [[5, 10], [10, 20]], pay: 'chips' };
+    const { id } = await call('POST', '/api/tables', { settings: { autoApprove: true, autoStart: false, tourney } }, a.token);
+    const t = srv.tables.get(id);
+    let seat = 0;
+    for (const [u, name, seed] of [[a, 'Pia', 61], [b, 'Pob', 62], [c, 'Pec', 63]]) {
+      const bot = new Bot(name, u, seed);
+      bot.passive = true;
+      await bot.connect(id);
+      bots.set(name, bot);
+      assert.ok((await bot.emit('seat:request', { seat: seat++, buyIn: 1000 })).ok);
+    }
+    // not before the game runs
+    let r = await bots.get('Pob').emit('pause:ask', {});
+    assert.ok(!r.ok && /not running/.test(r.error));
+    assert.ok((await bots.get('Pia').emit('host:start', {})).ok);
+    await until(() => t.hand && t.hand.phase === 'betting', 5000, 'a hand');
+    // Pob asks: one yes of three is not enough; Pec says no and it is still open, Pia says no too and it cannot pass
+    assert.ok((await bots.get('Pob').emit('pause:ask', {})).ok);
+    const v = bots.get('Pec');
+    await until(() => v.state?.table.pauseVote, 2000, 'the vote to reach the table');
+    assert.equal(v.state.table.pauseVote.canVote, true);
+    assert.equal(v.state.table.pauseVote.need, 2);
+    r = await bots.get('Pob').emit('pause:ask', {});
+    assert.ok(!r.ok && /already/.test(r.error), 'one vote at a time');
+    assert.ok((await v.emit('pause:vote', { yes: false })).ok);
+    assert.ok(t.pauseVote, 'Pia could still make it two');
+    assert.ok((await bots.get('Pia').emit('pause:vote', { yes: false })).ok);
+    assert.equal(t.pauseVote, null);
+    assert.equal(t.paused, false);
+    assert.ok(t.logEntries.some((e) => e.text === 'Not enough votes to pause for Pob; the game goes on'));
+    // asked again with nobody answering: no once its time is up
+    assert.ok((await bots.get('Pob').emit('pause:ask', {})).ok);
+    await until(() => t.pauseVote === null, 3000, 'the vote to run out');
+    assert.equal(t.paused, false);
+    // a third time, Pec says yes: two of three, so the game pauses (after this hand) and the clock stops
+    assert.ok((await bots.get('Pob').emit('pause:ask', {})).ok);
+    assert.ok((await v.emit('pause:vote', { yes: true })).ok);
+    assert.equal(t.paused, true);
+    assert.deepEqual(t.pausedFor, { userId: b.user.id, name: 'Pob' });
+    assert.equal(t.tourney.levelEndsAt, null, 'the level clock stops');
+    assert.ok(t.tourney.levelLeft > 0);
+    await until(() => v.state?.table.pausedFor?.name === 'Pob', 2000, 'the pause to reach the table');
+    // Pec cannot start it again; Pob can
+    r = await v.emit('pause:resume', {});
+    assert.ok(!r.ok && /Only Pob/.test(r.error));
+    assert.ok((await bots.get('Pob').emit('pause:resume', {})).ok);
+    assert.equal(t.paused, false);
+    assert.equal(t.pausedFor, null);
+    assert.ok(t.tourney.levelEndsAt > Date.now(), 'the clock goes on');
+    assert.ok(t.logEntries.some((e) => e.text === 'Pob is back: the game goes on'));
+    // a cash game is paused by the host, not by a vote
+    const { id: cashId } = await call('POST', '/api/tables', { settings: { autoApprove: true, autoStart: false } }, a.token);
+    const cb = new Bot('Pia2', a, 64);
+    cb.passive = true;
+    await cb.connect(cashId);
+    bots.set('cash', cb);
+    r = await cb.emit('pause:ask', {});
+    assert.ok(!r.ok && /Only a tourney/.test(r.error));
+  } finally {
+    Object.assign(DELAYS, keep);
+    for (const bot of bots.values()) bot.close();
+  }
+});
+
 test('a tourney with rebuys where chips are cash: a rebuy on no chips counts against the buy-ins, then out; buying in closes after its level; the last player cashes out every chip', { timeout: 120000 }, async () => {
   const keep = { ...DELAYS };
   Object.assign(DELAYS, { afterShowdown: 30, afterPreflopFold: 30, afterUncontested: 30, rebuy: 400 });
