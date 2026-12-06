@@ -193,6 +193,9 @@
 :where(.table-area) .seat .bubble.by::before { top: .6em; bottom: auto; border: .5em solid transparent; }
 :where(.table-area) .seat .bubble.by.r::before { left: -.45em; right: auto; border-left: 0; border-right-color: var(--brass); }
 :where(.table-area) .seat .bubble.by.l::before { right: -.45em; left: auto; border-right: 0; border-left-color: var(--brass); }
+/* or, with no room round the box, over the talker's own name and stack (fitBubbles) */
+:where(.table-area) .seat .bubble.on { top: 50%; bottom: auto; left: auto; right: calc(var(--u) * .5); translate: 0 -50%; max-width: calc(var(--boxw) - var(--u)); }
+:where(.table-area) .seat .bubble.on::before { display: none; }
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
 /* a free seat is a dark box, not a window: without the blur that frosts a player's box, the felt behind
    it showed through as a green smudge wherever the box met the table's edge */

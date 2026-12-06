@@ -1548,11 +1548,11 @@ function fitBubbles() {
     const own = b.closest('.seat');
     // What a place covers counts by how much it hides: a bet, the board, the pot or a control drawn
     // over the message hides it (3); another player's box or cards, another message, or the talker's
-    // own labels or cards face up (2); the talker's own cards face down (1), unless the talker is you:
-    // your own cards count as much as anyone's.
+    // own labels or cards face up (2); the talker's own cards face down, or a free seat (1), unless the
+    // talker is you: your own cards count as much as anyone's.
     const mine = (el) => (el.matches('.card:not(.face)') && !own.classList.contains('me') ? 1 : 2);
     const avoid = [
-      ...seats.filter((x) => x !== own).flatMap((x) => seatParts(x).map((q) => [q, 2])),
+      ...seats.filter((x) => x !== own).flatMap((x) => seatParts(x).map((q) => [q, x.classList.contains('empty') ? 1 : 2])),
       ...[...own.querySelectorAll('.fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30')].map((el) => [rectOf(el), mine(el)]).filter(([q]) => shows(q)),
       ...[...bets, ...middle, ...top, ...chrome].map((q) => [q, 3]),
     ];
@@ -1576,21 +1576,24 @@ function fitBubbles() {
     // beside the box: toward the middle of the table first, then the outside, level with it or a
     // little higher or lower
     for (const by of [toward, toward === 'r' ? 'l' : 'r']) for (const g of [0, -0.35, 0.35]) ways.push({ at: 'by', side: by, f: 0, g });
+    // last, over the talker's own name and stack for those few seconds, as PokerNow does: it hides only
+    // their own numbers (1 when they have folded, 2 otherwise), better than another player's or a bet
+    ways.push({ at: 'on', f: 0, g: 0, base: own.classList.contains('folded') ? 1 : 2 });
     const put = (x) => {
-      b.classList.remove('in', 'out', 'by', 'l', 'r');
+      b.classList.remove('in', 'out', 'by', 'l', 'r', 'on');
       if (x.at === 'by') b.classList.add('by', x.side); else b.classList.add(x.at);
       b.style.translate = x.f || x.g ? `${(x.f * w).toFixed(0)}px ${(x.g * h).toFixed(0)}px` : '';
     };
     let best = null;
     for (const x of ways) {
       put(x);
-      const c = cost();
+      const c = cost() + (x.base || 0);
       if (!best || c < best.c) best = { ...x, c };
       if (!c) break;
     }
     put(best);
     // with no clear place on a crowded table, the message at least shows over the neighbour's box
-    if (best.c) {
+    if (best.c && best.at !== 'on') {
       const r = rectOf(b);
       if (seats.some((x) => x !== own && seatParts(x).some((q) => meets(r, q)))) own.classList.add('over');
     }
