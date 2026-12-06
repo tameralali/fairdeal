@@ -51,7 +51,7 @@
 :where(.table-area) .seat.talking { z-index: 3; }
 :where(.table-area) .seat.me { --boxw: calc(var(--u) * 26); --boxh: calc(var(--u) * 6.8); --cw: calc(var(--u) * 7.4); --reach: calc(var(--u) * 10.6); --textx: calc(var(--reach) + var(--u) * 4.2); z-index: 3; }
 .table-area.portrait .seat { --boxw: calc(var(--u) * 21); --boxh: calc(var(--u) * 7.2); --cw: calc(var(--u) * 6.3); --reach: calc(var(--u) * 8.2); --textx: calc(var(--reach) + var(--u) * 3.1); }
-.table-area.portrait .seat.me { --boxw: calc(var(--u) * 25.5); --boxh: calc(var(--u) * 7.8); --cw: calc(var(--u) * 9.2); --reach: calc(var(--u) * 11.6); --textx: calc(var(--reach) + var(--u) * 4.4); }
+.table-area.portrait .seat.me { --boxw: calc(var(--u) * 26.5); --boxh: calc(var(--u) * 7.8); --cw: calc(var(--u) * 9.2); --reach: calc(var(--u) * 11.6); --textx: calc(var(--reach) + var(--u) * 5.2); }
 /* each seat is a frosted dark panel with a hairline edge, as Apple draws them */
 :where(.table-area) .plate {
   position: relative; height: var(--boxh); display: flex; align-items: center;

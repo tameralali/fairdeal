@@ -10,7 +10,7 @@ export const SIZES = {
   // so seats beside the board leave it room
   wide: { box: 20, me: 25, card: 5.8, myCard: 7.4, reach: 8.2, myReach: 10.6, perU: 1, step: { 2: 0.5, 4: 0.27, 5: 0.22 }, tilt: { 2: 6.5, 4: 16.5, 5: 18 } },
   // (upright, as on a phone, the cards are drawn a little bigger so they read at that size)
-  port: { box: 21, me: 25.5, card: 6.3, myCard: 9.2, reach: 8.2, myReach: 11.6, perU: 100 / 64 },
+  port: { box: 21, me: 26.5, card: 6.3, myCard: 9.2, reach: 8.2, myReach: 11.6, perU: 100 / 64 },
 };
 const STEP = { 2: 0.5, 4: 0.32, 5: 0.27 };
 
