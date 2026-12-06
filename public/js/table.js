@@ -138,58 +138,130 @@ function setConn(ok) {
   if (dot) { dot.classList.toggle('off', !ok); dot.title = ok ? 'Connected' : 'Reconnecting'; }
 }
 
-// A hand that ends with a fold shows the fold first: the cards go in, with their sound, and only a
-// moment later does the pot go to the winner. States that come in meanwhile (each browser adding its
-// input to the next seal) wait for that moment, the newest one is drawn when it comes.
-const FOLD_HOLD = 700;
+// ---------- pacing ----------
+// States come in as fast as people act. Drawn the moment they came, a run of quick actions (snap calls,
+// Call any, the clock acting for a player who left) landed together, chips and sounds on top of each
+// other, and the last call of a street never showed its chips: they went into the pot with the rest in
+// the same instant. So the table is drawn at a player's pace:
+// - another player's action waits until the one before has had its moment (ACT_GAP; less when several
+//   are waiting, so the table is never more than a moment behind) and until the cards being dealt have
+//   landed; your turn comes with the action before it, so it waits the same
+// - the last action of a betting round shows first, its chips going out with the bets still there,
+//   and the bets go into the pot a moment later (ROUND_HOLD); a hand that ends with a fold shows the
+//   fold, then the pot going to the winner
+// - what comes after the bets go in (the next street's cards, the showdown) waits for them to get there
+// - at a showdown the cards turn over first, with what they make, and who won (the pot going to them,
+//   the sound) comes a moment later (SHOW_HOLD)
+// The clock and the sealed deck go by each state as it comes; only the drawing waits. A hidden page
+// draws at once (it is not being watched, and its timers are slowed).
+const ACT_GAP = 450, ACT_GAP_BUSY = 220, ROUND_HOLD = 700, SHOW_HOLD = 1000, AFTER_SWEEP = 220, AFTER_DEAL = 120;
 function onState(s) {
-  const hold = app.hold;
-  if (hold) {
-    if (s.hand && s.hand.number === hold.n) {
-      hold.next = s;
-      app.offset = s.serverNow - Date.now();
-      app.fair.onState(s);
-      return;
-    }
-    clearTimeout(hold.timer);
-    app.hold = null;
-  }
-  const prev = app.state;
-  const held = foldFirst(prev, s);
-  if (!held) { show(s, prev); return; }
   app.offset = s.serverNow - Date.now();
   app.fair.onState(s);
-  show(held, prev, true);
-  app.hold = {
-    n: s.hand.number, next: s,
-    timer: setTimeout(() => { const h = app.hold; app.hold = null; if (h) show(h.next, app.state); }, FOLD_HOLD),
-  };
+  (app.queue ||= []).push(s);
+  pump();
 }
 
-// The table as it was just before a hand ended with a fold, with that fold made: nobody to act,
-// the bets still out and no winner yet. Null when the hand did not just end that way.
-function foldFirst(prev, s) {
-  const was = prev && prev.hand;
-  const h = s.hand;
-  if (!was || !h || was.number !== h.number || was.phase === 'done' || h.phase !== 'done' || !h.results?.uncontested) return null;
+function pump() {
+  clearTimeout(app.pumpTimer);
+  app.pumpTimer = null;
+  const q = app.queue;
+  while (q.length) {
+    const prev = app.state;
+    const s = q[0];
+    const hurry = document.hidden || q.length > 6;
+    // the end of a betting round: its last action first, the bets still out; a showdown: the cards first
+    const round = !hurry && !app.closed?.has(s) ? roundEnd(prev, s) : null;
+    const reveal = !hurry && !round && !app.closed?.has(s) ? showdownFirst(prev, s) : null;
+    const close = round || reveal;
+    const next = close || s;
+    const wait = hurry ? 0 : waitFor(prev, next, q.length);
+    if (wait > 0) { app.pumpTimer = setTimeout(pump, wait); return; }
+    if (close) (app.closed ||= new WeakSet()).add(s);
+    else q.shift();
+    const now = Date.now();
+    if (acted(prev, next)) app.actAt = now;
+    if (close) app.holdUntil = now + (round ? ROUND_HOLD : SHOW_HOLD);
+    // bets that were out and are gone (into the pot): the next street's cards wait for them
+    if (prev?.hand && next.hand && prev.hand.number === next.hand.number && prev.hand.players.some((p) => p.bet > 0) && next.hand.players.every((p) => !p.bet)) app.sweptAt = now;
+    show(next, prev);
+  }
+}
+
+// how long the next state waits, in ms, after what is drawn now
+function waitFor(prev, s, waiting) {
+  const now = Date.now();
+  let t = (app.holdUntil || 0) - now;
+  const was = prev?.hand, h = s.hand;
+  if (!was || !h || was.number !== h.number) return t;
+  // whatever comes after the bets went in (the next cards, the showdown) waits for them to get there
+  t = Math.max(t, (app.sweptAt || 0) + SWEEP_MS + AFTER_SWEEP - now);
+  if (acted(prev, s, true)) {
+    // the more that wait, the shorter the gap (the action just before your turn gets its moment too: it
+    // is the one you most need to see)
+    const gap = waiting > 2 ? ACT_GAP_BUSY : waiting > 1 ? (ACT_GAP + ACT_GAP_BUSY) / 2 : ACT_GAP;
+    t = Math.max(t, (app.actAt || 0) + gap - now, (app.dealEnd || 0) + AFTER_DEAL - now);
+  }
+  return t;
+}
+
+// a new action in s against prev, in the same hand and street (others' only, with others)
+function acted(prev, s, others = false) {
+  const was = prev?.hand, h = s.hand;
+  if (!was || !h || was.number !== h.number || was.street !== h.street) return false;
   const before = new Map(was.players.map((p) => [p.seat, p]));
-  const folds = new Set(h.players.filter((p) => p.folded && before.get(p.seat) && !before.get(p.seat).folded).map((p) => p.seat));
-  if (!folds.size) return null;
+  return h.players.some((p) => {
+    const b = before.get(p.seat);
+    if (!b || (others && p.id === s.me.userId)) return false;
+    return p.lastAction !== b.lastAction || p.folded !== b.folded || p.bet > b.bet || p.stack < b.stack;
+  });
+}
+
+// The table just before a betting round ended (or the hand, with a fold), with its last action made:
+// that player's label and their chips going out, the bets all still out, nobody to act and no winner
+// yet. Null when s did not just end a round.
+function roundEnd(prev, s) {
+  const was = prev?.hand, h = s.hand;
+  if (!was || !h || was.number !== h.number || was.phase !== 'betting') return null;
+  if (h.phase === 'betting' && h.street === was.street) return null;
+  const before = new Map(was.players.map((p) => [p.seat, p]));
+  const moved = h.players.filter((p) => {
+    const b = before.get(p.seat);
+    return b && (p.lastAction !== b.lastAction || p.folded !== b.folded || p.stack < b.stack);
+  });
+  if (!moved.length) return null;
   const view = structuredClone(prev);
-  for (const p of view.hand.players) if (folds.has(p.seat)) { p.folded = true; p.lastAction = 'Fold'; }
+  for (const p of view.hand.players) {
+    const now = moved.find((x) => x.seat === p.seat);
+    if (!now) continue;
+    p.bet += Math.max(0, p.stack - now.stack);
+    Object.assign(p, { lastAction: now.lastAction, folded: now.folded, allIn: now.allIn, stack: now.stack });
+  }
   Object.assign(view.hand, { actorSeat: null, legal: null, turn: null });
   return view;
 }
 
-// held: the moment of a fold before the result (foldFirst), drawn and sounded like any state, while
-// the clock and the seal go by the real one
-function show(s, prev, held = false) {
+// A hand ended at a showdown: the table with the cards turned over (and what they make) but nobody yet
+// named the winner, nor the pot moved. Null when s is not the end of a showdown with cards to turn.
+function showdownFirst(prev, s) {
+  const was = prev?.hand, h = s.hand;
+  if (!was || !h || was.number !== h.number || was.phase === 'done' || h.phase !== 'done' || !h.results || h.results.uncontested) return null;
+  const before = new Map(was.players.map((p) => [p.seat, p]));
+  const turned = h.players.some((p) => p.hole?.some(Boolean) && !before.get(p.seat)?.hole?.some(Boolean));
+  if (!turned) return null;
+  const view = structuredClone(s);
+  Object.assign(view.hand, { phase: 'pending', results: null, actorSeat: null, legal: null, turn: null });
+  return view;
+}
+
+// Draws a state (or a moment before it: roundEnd, showdownFirst), with its sounds; the clock and the
+// seal go by the real states as they come (onState).
+function show(s, prev) {
   if (app.foldAsk && !(s.hand?.legal && s.hand.legal.canCheck)) app.foldAsk.close();
   const first = !prev;
   // cards already on the table when the page opens are not dealt again
   app.quietDeal = first;
   app.state = s;
-  if (!held) { app.offset = s.serverNow - Date.now(); app.fair.onState(s); }
   app.dec = s.table.decimals;
   const L = s.hand?.legal;
   const turnKey = L ? `${s.hand.number}|${s.hand.street}|${L.currentBet}|${L.toCall}` : null;
@@ -627,7 +699,12 @@ function resultInfo(h) {
 // often (each browser adding its input to the next seal, a message, a clock), and a card drawn again
 // before its delay is up waits out the rest of it, rather than turning up early: under a bomb pot's
 // burst, or partway through a deal.
-function dealDelay(key, ms) { app.sched?.set(key, Date.now() + ms); return ms; }
+// when each new card lands is kept (its deal takes .3s); others' actions wait for the last (pump)
+function dealDelay(key, ms) {
+  app.sched?.set(key, Date.now() + ms);
+  app.dealEnd = Math.max(app.dealEnd || 0, Date.now() + ms + 300);
+  return ms;
+}
 function stillToCome(key) {
   const at = app.sched?.get(key);
   return at !== undefined && at > Date.now() ? Math.round(at - Date.now()) : null;
