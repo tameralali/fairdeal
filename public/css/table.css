@@ -436,6 +436,16 @@ html, body { overflow: hidden; }
   font: 600 15px/1 var(--ui);
 }
 .rp-sizes button:hover { background: var(--fill-hi); }
+/* the slider between a minus and a plus, one big blind each, held down to keep going */
+.rp-slide { display: grid; grid-template-columns: 50px minmax(0, 1fr) 50px; gap: 12px; align-items: center; }
+.rp-step {
+  display: grid; place-items: center; height: 46px; padding: 0; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  background: var(--fill); color: var(--text); border: 0; border-radius: 12px;
+}
+.rp-step:hover { background: var(--fill-hi); }
+.rp-step:active:not(:disabled) { transform: scale(.94); }
+.rp-step:disabled { opacity: .32; cursor: default; }
+.rp-step svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
 /* the slider: a thick track, blue up to the amount, and a big white thumb, as on an iPhone */
 .big-range { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; touch-action: none; }
 .big-range:focus-visible { outline: 2px solid var(--brass); outline-offset: 4px; border-radius: 8px; }
@@ -716,6 +726,18 @@ button.tb-clock:hover { border-color: var(--line); }
 .act-row.ghost { visibility: hidden; }
 .ghost-note { position: absolute; top: 0; right: 0; height: 46px; display: flex; align-items: center; color: var(--muted); font-size: 15px; white-space: nowrap; pointer-events: none; }
 /* pre-clicks: grey with a round tick to fill, tinted once picked, so they never pass for the real buttons */
+/* The four buttons keep their places whatever they say: four equal places, so a longer label (Call and an
+   amount, Check/Fold) never pushes a neighbour along, before your turn or on it. A long amount goes
+   under its word instead. */
+.act-row.slots { display: grid; grid-auto-flow: column; grid-auto-columns: 132px; }
+.act-row.slots > .act { min-width: 0; width: auto; }
+.act-row.slots > .act .al { flex-wrap: wrap; justify-content: center; row-gap: 2px; white-space: normal; text-align: center; }
+.act-row.slots > .act .amt { white-space: nowrap; }
+@media (max-width: 640px), (max-height: 520px) and (orientation: landscape) { .act-row.slots { grid-auto-columns: minmax(0, 1fr); } .act-row.slots > .act { padding-left: 4px; padding-right: 4px; } }
+/* a place whose words have just changed flashes them, and takes no click for that half second */
+.act.changed { animation: slot-changed .5s ease-out both; animation-delay: calc(var(--ce, 0ms) * -1); }
+@keyframes slot-changed { from { box-shadow: 0 0 0 3px rgb(255 255 255 / .85); filter: brightness(1.3); } }
+@media (prefers-reduced-motion: reduce) { .act.changed { animation: none; outline: 2px solid #fff; } }
 .act.pre { --ac: rgb(118 118 128 / .2); --ink: rgb(235 235 245 / .78); flex-direction: row; gap: 9px; box-shadow: none; }
 .act.pre kbd { background: none; color: rgb(235 235 245 / .3); }
 .act.pre .box { width: 18px; height: 18px; border-radius: 50%; border: 2px solid rgb(235 235 245 / .42); flex: none; }
@@ -1112,6 +1134,7 @@ body.pn .pn-chat {
 /* bottom right: the buttons, and above them what you are waiting for */
 body.pn .actionbar { position: absolute; right: 20px; bottom: 24px; margin: 0; flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 10px; }
 body.pn .act-row { gap: 10px; }
+body.pn .act-row.slots { grid-auto-columns: 145px; }
 body.pn .act { width: 145px; min-width: 0; height: 88px; padding: 0 8px; border-radius: 18px; font-size: 19px; }
 body.pn .act kbd { top: 8px; right: 10px; font-size: 11px; }
 body.pn .act.pre { font-size: 15.5px; gap: 9px; }
@@ -1137,7 +1160,7 @@ body.pn .mybar .status-line { font-size: 16px; }
 /* the messages, with the balloon beside them */
 .pn-box {
   position: absolute; left: 0; bottom: 0; width: var(--pnw); height: var(--pnh); z-index: 6;
-  display: grid; grid-template-columns: minmax(0, 1fr) 74px; background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6); border: 1px solid var(--hair); border-radius: 20px; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1fr) 74px; grid-template-rows: minmax(0, 1fr) auto; background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(1.6); backdrop-filter: blur(22px) saturate(1.6); border: 1px solid var(--hair); border-radius: 20px; overflow: hidden;
   box-shadow: 0 8px 28px rgb(0 0 0 / .3); transition: height .2s ease;
 }
 .pn-box.tall { height: min(440px, calc(100vh - 220px)); box-shadow: 0 -10px 40px rgba(0, 0, 0, .5); }
@@ -1146,14 +1169,14 @@ body.pn .mybar .status-line { font-size: 16px; }
   display: flex; flex-direction: column; gap: 3px; padding: 12px 16px 10px;
   font: 400 14.5px/1.4 var(--ui); color: #d4d4d4; overflow-wrap: anywhere;
 }
-.pn-box.typing .pn-msgs { padding-bottom: 56px; }
 .pn-msgs .pm b { color: var(--text); font-weight: 600; }
 .pn-msgs .pm.mine b { color: #64d2ff; }
 .pn-msgs .pm.spec b { color: var(--muted); font-weight: 500; }
 .pn-empty { margin: auto; text-align: center; color: var(--muted); font-size: 16px; line-height: 1.45; }
-.pn-form { position: absolute; left: 10px; right: calc(74px + 10px); bottom: 10px; display: flex; gap: 6px; z-index: 2; }
+/* writing a message: the field takes its own row under the messages, which end just above it */
+.pn-form { grid-column: 1; grid-row: 2; display: flex; gap: 6px; padding: 4px 10px 10px; }
 .pn-form[hidden] { display: none; }
-.pn-form input { flex: 1; min-width: 0; height: 38px; font-size: 15px; background: rgb(118 118 128 / .24); border: 1px solid transparent; border-radius: 19px; color: var(--text); padding: 0 14px; }
+.pn-form input { flex: 1; min-width: 0; height: 38px; font-size: 15px; background: rgb(118 118 128 / .3); border: 1px solid transparent; border-radius: 19px; color: var(--text); padding: 0 14px; }
 .pn-more {
   position: absolute; top: 6px; right: calc(74px + 10px); z-index: 2; width: 40px; height: 28px; padding: 0;
   display: grid; place-items: center; background: rgb(118 118 128 / .2); color: var(--muted); border: 0; border-radius: 14px; cursor: pointer;
@@ -1161,7 +1184,7 @@ body.pn .mybar .status-line { font-size: 16px; }
 .pn-more:hover { color: #fff; }
 .pn-more svg { width: 24px; height: 24px; transition: transform .18s; }
 .pn-box.tall .pn-more svg { transform: rotate(180deg); }
-.pn-box .pn-side { grid-column: 2; grid-row: 1; position: relative; display: grid; place-items: center; background: rgb(255 255 255 / .04); border-left: 1px solid var(--hair); }
+.pn-box .pn-side { grid-column: 2; grid-row: 1 / span 2; position: relative; display: grid; place-items: center; background: rgb(255 255 255 / .04); border-left: 1px solid var(--hair); }
 .pn-box .pn-side kbd {
   position: absolute; top: 9px; left: 9px; min-width: 22px; height: 20px; padding: 0 4px; display: grid; place-items: center;
   background: rgb(0 0 0 / .22); border-radius: 5px; font: 600 11px/1 var(--ui); color: var(--muted);

@@ -1132,7 +1132,12 @@ function renderTable(s) {
   const bprN = h ? h.boardsPerRun || 1 : 1;
   const rowsN = bprN > 1 && runsN === 1 ? bprN : bprN > 1 ? runsN : 1;
   const extra = !app.portrait || !h ? 0 : bprN === 1 ? (runsN - 1) * RUN_ROOM : (rowsN - 1) * BOARD_ROOM;
-  const geo = geometry(n, app.portrait, holeN, shown, extra);
+  // The seats are laid out for the most cards any game at this table deals (its format's games and its
+  // bomb pots'), so the seats and the board keep their places and size when the game changes from
+  // hold'em to Omaha and back, not only through a hand.
+  const games = [...(t.settings.format || []).map((f) => f.game), t.settings.bombPot && t.settings.bombPot.mode !== 'off' ? t.settings.bombPot.game : null];
+  const layoutN = Math.max(holeN, ...games.map((g) => GAME_TYPES[g]?.holeCount || 2));
+  const geo = geometry(n, app.portrait, layoutN, shown, extra);
   // Dealing goes one card at a time: one to each player, starting left of the button, then the next
   // round, each card coming from the middle of the table.
   const order = h ? h.players.map((p) => p.seat).sort((a, b) => a - b) : [];
@@ -1276,10 +1281,11 @@ function renderTable(s) {
     if (bub) bub.fresh = false;
     const vin = (s.voice || []).find((x) => x.userId === info.userId);
     app.boxes.push(g.box);
-    // a player in the hand may bet: the board keeps clear of that place for the whole hand, between
-    // streets, in an all-in runout and over the result too, so it keeps one size from the deal to the
-    // next hand (it used to grow in the pause before each street's cards and shrink back as they came)
-    if (p) app.boxes.push(g.bet);
+    // Every player's bet place counts, whether they are in this hand or not, bet or not: so the board
+    // keeps one size through every street, between hands and when someone sits a hand out. (It used to
+    // count only the bets on the table, and grew in the pause before each street's cards and shrank back
+    // as players acted.) It changes only when a seat is taken or left, or the window changes size.
+    app.boxes.push(g.bet);
     seats += `<div class="${cls}${bubble ? ' talking' : ''}" style="${pos}" data-uid="${esc(info.userId)}" ${s.me.isHost && !isMe ? `data-player="${esc(info.userId)}" title="Host actions for ${esc(info.name)}"` : ''}>
       <div class="plate">
         ${fan}${extra}
@@ -1887,7 +1893,11 @@ function raisePanel(L) {
   return `<div class="raise-panel" role="group" aria-label="${L.isBet ? 'Bet' : 'Raise'}">
     <div class="rp-top"><span class="rp-what">${L.isBet ? 'Bet' : 'Raise to'}</span><input type="number" inputmode="decimal" step="${app.dec ? '0.01' : '1'}" value="${inp(to)}" data-amount aria-label="Amount"></div>
     <div class="rp-sizes">${presetList(L).map((p) => `<button type="button" data-to="${p.to}">${p.label}</button>`).join('')}</div>
-    <input type="range" class="big-range" min="${L.minTo}" max="${L.maxTo}" step="1" value="${to}" data-range aria-label="Amount">
+    <div class="rp-slide">
+      <button type="button" class="rp-step" data-step="-1" aria-label="${fmt(L.bigBlind)} less" title="${fmt(L.bigBlind)} less (down arrow); hold to keep going"${to <= L.minTo ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <input type="range" class="big-range" min="${L.minTo}" max="${L.maxTo}" step="1" value="${to}" data-range aria-label="Amount">
+      <button type="button" class="rp-step" data-step="1" aria-label="${fmt(L.bigBlind)} more" title="${fmt(L.bigBlind)} more (up arrow); hold to keep going"${to >= L.maxTo ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+    </div>
     <div class="rp-foot"><button type="button" class="btn ghost" data-raise-back>Back</button><button type="button" class="act raise go" data-act="raise"><span class="al"><span data-raise-label>${raiseLabel(L, to)}</span> <span data-raise-amt>${fmt(to)}</span></span><kbd aria-hidden="true">Enter</kbd></button></div>
   </div>`;
 }
@@ -1905,6 +1915,7 @@ function firePre(h, L) {
   else if (pre.kind === 'callany') type = L.canCheck ? 'check' : 'call';
   if (!type) return false;
   soundMine(type, L);
+  app.myActAt = Date.now();
   emit('action', { type }).then((ack) => { if (!ack.ok) { app.actionKey = null; render(); } });
   return true;
 }
@@ -1934,7 +1945,8 @@ function renderActions(s) {
       : onlyAllIn ? slot('raise', `All in <span class="amt">${fmt(L.maxTo)}</span>`, 'R', { act: 'raise' })
         : slot('raise', L.isBet ? 'Bet' : 'Raise', 'R', { act: 'open-raise' });
     if (onlyAllIn) app.raiseTo = L.maxTo;
-    els.actions.innerHTML = `${turnRow(s, true)}<div class="act-row">${call}${raise}${slot('check', 'Check', 'K', L.canCheck ? { act: 'check' } : {})}${slot('fold', 'Fold', 'F', { act: 'fold' })}</div>${app.raiseOpen && L.canRaise && !onlyAllIn ? raisePanel(L) : ''}`;
+    els.actions.innerHTML = `${turnRow(s, true)}<div class="act-row slots">${call}${raise}${slot('check', 'Check', 'K', L.canCheck ? { act: 'check' } : {})}${slot('fold', 'Fold', 'F', { act: 'fold' })}</div>${app.raiseOpen && L.canRaise && !onlyAllIn ? raisePanel(L) : ''}`;
+    markSlots();
     if (app.raiseOpen) {
       fillRange($('[data-range]', els.actions));
       const a = $('[data-amount]', els.actions);
@@ -1972,7 +1984,7 @@ function renderActions(s) {
     }).join('');
     const box = `<div class="rit-box${seated ? ' over' : ''}" role="group" aria-label="Pick how many times to run it"><p>Run it how many times? <span data-ritclock></span><small class="rit-why">It runs more than once only if everyone picks the same number. Picking once settles it, and so does time running out before you agree.</small>${notes.length ? `<small class="rit-picks">${esc(notes.join(' '))}</small>` : ''}</p>${buttons}</div>`;
     // the vote sits over the bar's usual places, which keep their room underneath it
-    els.actions.innerHTML = seated ? `${turnRow(s, false)}<div class="act-row ghost" aria-hidden="true">${idleRow()}</div>${box}` : box;
+    els.actions.innerHTML = seated ? `${turnRow(s, false)}<div class="act-row slots ghost" aria-hidden="true">${idleRow()}</div>${box}` : box;
     if (seated) document.body.classList.add('rit-open');
     tick();
     return;
@@ -2000,7 +2012,9 @@ function renderActions(s) {
   const panel = h && h.canShow ? showPanel(s) : '';
   if (panel) {
     app.pre = null;
-    els.actions.innerHTML = `${turnRow(s, false)}<div class="act-row ghost" aria-hidden="true">${idleRow()}</div>${panel}`;
+    // it comes up where the buttons were: a click already on its way to them is not taken as a show
+    if (app.showFor !== h.number) { app.showFor = h.number; app.showAt = Date.now(); }
+    els.actions.innerHTML = `${turnRow(s, false)}<div class="act-row slots ghost" aria-hidden="true">${idleRow()}</div>${panel}`;
     return;
   }
   // away, and out of the hand: one big I'm back, as on PokerNow
@@ -2021,7 +2035,8 @@ function renderActions(s) {
       + (toCall > 0 ? slot('check', 'Check', 'K') : slot('check', 'Check', 'K', { pre: 'check', on: on('check') }))
       + slot('fold', toCall > 0 ? 'Fold' : 'Check/<wbr>Fold', 'F', { pre: 'checkfold', on: on('checkfold') });
   } else app.pre = null;
-  els.actions.innerHTML = `${turnRow(s, false)}${status ? `<div class="ghost-note">${status}</div>` : ''}<div class="act-row${live ? ' pre-row' : ''}">${row}</div>`;
+  els.actions.innerHTML = `${turnRow(s, false)}${status ? `<div class="ghost-note">${status}</div>` : ''}<div class="act-row slots${live ? ' pre-row' : ''}">${row}</div>`;
+  markSlots();
   if (status) tick();
 }
 
@@ -2042,6 +2057,37 @@ function showPanel(s) {
 }
 
 // picking a pre-click, or picking it again to take it back
+// Each of the four places keeps its job (call, raise, check, fold); what it says can change when someone
+// acts: Check/Fold becomes Fold once there is a bet, Call any becomes Call and the amount, Raise becomes
+// All in. A click that lands on a place in the half second after its words changed was aimed at what it
+// said before, so it is ignored and the place flashes its new words instead.
+const SLOT_GUARD_MS = 500;
+function markSlots() {
+  const now = Date.now();
+  // a new hand starts afresh: nothing was aimed at the last hand's buttons
+  const hn = app.state?.hand?.number ?? null;
+  if (app.slotHand !== hn) { app.slotHand = hn; app.slotWords = null; app.slotAt = []; }
+  const btns = $$('.act-row.slots > .act', els.actions);
+  // after your own action the buttons change too: still no click for that half second (a double click
+  // does not land on the next button), but no flash, as nothing changed that you did not do
+  const quiet = now - (app.myActAt || 0) < 1500;
+  const was = app.slotWords;
+  const at = app.slotAt || [];
+  const words = btns.map((b) => (b.querySelector('.al')?.textContent || '').replace(/\s+/g, ' ').trim());
+  words.forEach((w, i) => {
+    if (was && w !== was[i]) at[i] = now;
+    // still inside its half second after a redraw: the flash goes on from where it was
+    const b = btns[i];
+    if (at[i] && now - at[i] < SLOT_GUARD_MS && !b.disabled && !quiet) { b.classList.add('changed'); b.style.setProperty('--ce', `${now - at[i]}ms`); }
+  });
+  app.slotWords = words;
+  app.slotAt = at;
+}
+function slotJustChanged(btn) {
+  const i = $$('.act-row.slots > .act', els.actions).indexOf(btn);
+  return i >= 0 && !!app.slotAt?.[i] && Date.now() - app.slotAt[i] < SLOT_GUARD_MS;
+}
+
 function togglePre(btn) {
   const h = app.state && app.state.hand;
   if (!h) return;
@@ -2062,6 +2108,7 @@ function openRaise() {
   renderActions(app.state);
 }
 function closeRaise() {
+  stopStep();
   if (!app.raiseOpen) return;
   app.raiseOpen = false;
   app.actionKey = null;
@@ -2101,7 +2148,29 @@ function setRaise(to, from) {
   const amt = $('[data-raise-amt]', els.actions);
   if (lbl) lbl.textContent = raiseLabel(L, to);
   if (amt) amt.textContent = fmt(to);
+  paintSteps(L, to);
 }
+
+// The minus and plus beside the slider: one big blind less or more, to the next round amount (from 1.75
+// with a 0.50 big blind, plus goes to 2.00 and minus back to the smallest raise); held down, they keep
+// going. The arrow keys do the same in the amount and on the slider.
+function stepRaise(dir) {
+  const L = app.state?.hand?.legal;
+  if (!L) return;
+  const bb = Math.max(1, L.bigBlind || 1);
+  const cur = app.raiseTo ?? L.minTo;
+  const to = dir > 0 ? (Math.floor(cur / bb) + 1) * bb : (Math.ceil(cur / bb) - 1) * bb;
+  setRaise(to);
+  if ((dir > 0 && app.raiseTo >= L.maxTo) || (dir < 0 && app.raiseTo <= L.minTo)) stopStep();
+}
+function paintSteps(L, to) {
+  const less = $('[data-step="-1"]', els.actions);
+  const more = $('[data-step="1"]', els.actions);
+  if (less) less.disabled = to <= L.minTo;
+  if (more) more.disabled = to >= L.maxTo;
+}
+let stepTimer = null;
+function stopStep() { clearTimeout(stepTimer); clearInterval(stepTimer); stepTimer = null; }
 
 async function act(type, sure = false) {
   const L = app.state?.hand?.legal;
@@ -2118,6 +2187,7 @@ async function act(type, sure = false) {
     payload = { type: 'raise', to: Math.max(L.minTo, Math.min(L.maxTo, to)) };
   }
   soundMine(payload.type, L, payload.to);
+  app.myActAt = Date.now();
   const ack = await emit('action', payload);
   if (ack.ok) { app.raiseOpen = false; return; }
   buttons.forEach((b) => { b.disabled = false; });
@@ -2262,14 +2332,17 @@ function appendPn(entries) {
   els.pnmsgs.insertAdjacentHTML('beforeend', msgs.map(pnLine).join(''));
   if (near || msgs.some((e) => e.userId === myId())) els.pnmsgs.scrollTop = els.pnmsgs.scrollHeight;
 }
+// the field opens under the messages and they move up to make room, the latest line just above it
 function openPnInput() {
   els.pnform.hidden = false;
   els.pnbox.classList.add('typing');
+  els.pnmsgs.scrollTop = els.pnmsgs.scrollHeight;
   els.pninput.focus();
 }
 function closePnInput() {
   els.pnform.hidden = true;
   els.pnbox.classList.remove('typing');
+  els.pnmsgs.scrollTop = els.pnmsgs.scrollHeight;
 }
 function bindPnChat() {
   $('#pnballoon').addEventListener('click', () => (els.pnform.hidden ? openPnInput() : els.pninput.focus()));
@@ -2374,6 +2447,8 @@ function bindEvents() {
     if (hud) return S.playerSheet(hud.dataset.stats);
     const player = e.target.closest('[data-player]');
     if (player) return D.playerDialog(player.dataset.player);
+    const sl = e.target.closest('.act-row.slots > .act');
+    if (sl && els.actions.contains(sl) && slotJustChanged(sl)) return;
     const a = e.target.closest('[data-act]');
     if (a && els.actions.contains(a)) return a.dataset.act === 'open-raise' ? openRaise() : act(a.dataset.act);
     if (e.target.closest('[data-raise-back]')) return closeRaise();
@@ -2383,6 +2458,8 @@ function bindEvents() {
     if (pre && els.actions.contains(pre)) return togglePre(pre);
     const pr = e.target.closest('[data-to]');
     if (pr && els.actions.contains(pr)) return setRaise(Number(pr.dataset.to));
+    const st = e.target.closest('[data-step]');
+    if (st && els.actions.contains(st)) { if (e.detail === 0) stepRaise(Number(st.dataset.step)); return; }
     const sc = e.target.closest('[data-show-card]');
     if (sc && !sc.classList.contains('sent')) {
       sc.classList.add('sent');
@@ -2390,6 +2467,7 @@ function bindEvents() {
     }
     const sh = e.target.closest('[data-show]');
     if (sh && (els.mybar.contains(sh) || els.actions.contains(sh))) {
+      if (els.actions.contains(sh) && Date.now() - (app.showAt || 0) < SLOT_GUARD_MS) return;
       sh.disabled = true;
       return emit('show', sh.dataset.show === 'all' ? {} : { cards: [Number(sh.dataset.show)] });
     }
@@ -2407,6 +2485,18 @@ function bindEvents() {
       renderLog();
     }
   });
+  els.actions.addEventListener('pointerdown', (e) => {
+    const st = e.target.closest('[data-step]');
+    if (!st || st.disabled || !els.actions.contains(st)) return;
+    // (keeps the focus in the amount, so Enter still raises)
+    e.preventDefault();
+    const dir = Number(st.dataset.step);
+    stopStep();
+    stepRaise(dir);
+    stepTimer = setTimeout(() => { stepTimer = setInterval(() => stepRaise(dir), 70); }, 380);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(ev, stopStep);
+  els.actions.addEventListener('pointerout', (e) => { if (e.target.closest('[data-step]')) stopStep(); });
   els.actions.addEventListener('input', (e) => {
     if (e.target.matches('[data-range]')) setRaise(Number(e.target.value), 'range');
     if (e.target.matches('[data-amount]')) {
@@ -2420,6 +2510,7 @@ function bindEvents() {
         const amt = $('[data-raise-amt]', els.actions);
         if (lbl) lbl.textContent = raiseLabel(L, app.raiseTo);
         if (amt) amt.textContent = fmt(app.raiseTo);
+        paintSteps(L, app.raiseTo);
       }
     }
   });
@@ -2432,7 +2523,7 @@ function bindEvents() {
       if (e.key === 'Escape') { e.preventDefault(); closeRaise(); }
       if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && L) {
         e.preventDefault();
-        setRaise((app.raiseTo ?? L.minTo) + (e.key === 'ArrowUp' ? 1 : -1) * L.bigBlind);
+        stepRaise(e.key === 'ArrowUp' ? 1 : -1);
       }
       return;
     }
@@ -2440,6 +2531,7 @@ function bindEvents() {
     if (e.target.closest && e.target.closest('.raise-panel')) {
       if (e.key === 'Escape') { e.preventDefault(); closeRaise(); return; }
       if (e.key === 'Enter' && e.target.matches('[data-range]')) { e.preventDefault(); act('raise'); return; }
+      if (e.target.matches('[data-range]') && /^Arrow(Up|Down|Left|Right)$/.test(e.key)) { e.preventDefault(); stepRaise(e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1); return; }
     }
     if (e.target.closest && e.target.closest('input, textarea, select, .hud-pop')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
