@@ -53,14 +53,17 @@ function maxBring(s, room) {
 // a hand, what is behind: chips in the pot may come back, and what is added after the hand stops at the
 // maximum), less chips already on their way, and no more than you have.
 function maxAdd(s) {
-  const st = s.table.settings;
   const seat = s.me.seated ? s.seats[s.me.seat] : null;
   if (!seat) return null;
+  return maxBring(s, roomLeft(s, seat));
+}
+// what the table's maximum stack leaves room for (null with no maximum)
+function roomLeft(s, seat) {
+  const st = s.table.settings;
   const h = s.hand;
   const mine = h && h.phase !== 'done' ? h.players.find((p) => p.id === s.me.userId) : null;
   const behind = mine ? mine.stack : seat.stack;
-  const room = st.maxBuyIn ? Math.max(0, st.maxBuyIn - behind - (seat.pendingChips || 0)) : null;
-  return maxBring(s, room);
+  return st.maxBuyIn ? Math.max(0, st.maxBuyIn - behind - (seat.pendingChips || 0)) : null;
 }
 const maxButton = (max) => `<button type="button" class="btn bi-max" data-max="${esc(inp(max || 0))}" ${max !== null && max > 0 ? '' : 'hidden'}>Max ${fmt(max || 0)}</button>`;
 function buyInBody({ value, max, facts, buttons, fixed = null }) {
@@ -158,6 +161,15 @@ export function chipsDialog() {
   const st = s.table.settings;
   const max = maxAdd(s);
   const auto = s.me.isHost || st.autoApprove;
+  // with nothing that can be added, the pop-up says why rather than asking for an amount
+  if (max === 0) {
+    const full = roomLeft(s, s.seats[s.me.seat]) === 0;
+    dialog({
+      title: 'Add chips', className: 'narrow',
+      body: `<div class="buyin"><p class="muted">${full ? `Your stack is at the table's maximum of ${fmt(st.maxBuyIn)}${s.seats[s.me.seat].pendingChips ? ' with the chips on their way' : ''}. You can add chips when it is below that.` : 'Your club balance has nothing left to bring to the table.'}</p>${moneyFacts(s)}</div>`,
+    });
+    return;
+  }
   const dlg = dialog({
     title: 'Add chips', className: 'narrow',
     body: buyInBody({

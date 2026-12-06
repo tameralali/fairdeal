@@ -238,6 +238,9 @@
 :where(.table-area) .chipfly.push { z-index: 7; }
 @keyframes chip-fly { 0% { opacity: 1; } 78% { opacity: 1; } to { translate: var(--tx, 0px) var(--ty, 0px); scale: .8; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { :where(.table-area) .bet.slide { animation: none; } :where(.table-area) .chipfly { display: none; } }
+/* while table.js works out where things go (atRest), cards being dealt or turned over and bets sliding
+   out stand where they will land; the page is drawn only after, so on screen they go on moving */
+.table-area.at-rest .card, .table-area.at-rest .bet, .table-area.at-rest .foldmark { translate: none !important; scale: none !important; }
 /* the dealer button sits on the top right corner of the box, over it, where it is easy to see */
 :where(.table-area) .plate .dbtn {
   position: absolute; right: 0; top: 0; transform: translate(36%, -42%); z-index: 6;

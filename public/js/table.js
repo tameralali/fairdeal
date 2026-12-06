@@ -66,7 +66,12 @@ function connect() {
     // come back on its own after that, so ask again; the answer says what happened (connect_error)
     if (reason === 'io server disconnect') setTimeout(() => socket.connect(), 500);
   });
-  socket.on('table:removed', (p) => { socket.close(); fatal(p?.reason || 'This game was removed.'); });
+  // back on the network, or the page looked at again (a laptop opened, a phone unlocked) while cut off:
+  // try at once rather than at the library's next spaced-out attempt, up to 4 seconds away
+  const retryNow = () => { if (!socket.connected && !app.removed) { socket.disconnect(); socket.connect(); } };
+  window.addEventListener('online', retryNow);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retryNow(); });
+  socket.on('table:removed', (p) => { app.removed = true; socket.close(); fatal(p?.reason || 'This game was removed.'); });
   socket.on('connect_error', (e) => {
     setConn(false);
     if (e.message === 'auth') { api.token = null; location.reload(); }
@@ -326,7 +331,8 @@ function resizeWide() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   // room kept under the game's notes top right (clearOfInfo), worked out again when the window changes
-  if (app.pnSize !== `${vw}x${vh}`) { app.pnSize = `${vw}x${vh}`; app.pnReserve = 0; }
+  const fresh = app.pnSize !== `${vw}x${vh}`;
+  if (fresh) { app.pnSize = `${vw}x${vh}`; app.pnReserve = 0; }
   const k = Math.max(0.6, Math.min(1.7, Math.min(vw / PN.w, vh / PN.h)));
   document.body.style.setProperty('--pk', k.toFixed(4));
   const side = PN.side * k, top = PN.top * k + (app.pnReserve || 0), bottom = PN.bottom * k;
@@ -335,6 +341,8 @@ function resizeWide() {
   els.area.style.left = ((vw - W) / 2).toFixed(1) + 'px';
   els.area.style.top = (top + Math.max(0, vh - top - bottom - H) * 0.6).toFixed(1) + 'px';
   placeArea(W, H, false, true, ASPECT.wide);
+  // at a new size the room starts again from none: worked out now, not at the next change at the table
+  if (fresh) clearOfInfo();
 }
 
 function placeArea(W, H, portrait, wide, aspect) {
@@ -364,9 +372,11 @@ function render() {
   document.body.classList.toggle('my-turn', !!(s.hand && (s.hand.legal || (s.hand.rit && s.hand.rit.canChoose && s.hand.rit.myChoice === null))));
   // the controls round the table are drawn after it (the buttons, your own bar, the pause vote): what
   // keeps clear of them places itself again now they are there
-  fitTags();
-  fitBets();
-  fitBubbles();
+  atRest(() => {
+    fitTags();
+    fitBets();
+    fitBubbles();
+  });
   S.hudRefresh();
 }
 app.render = render;
@@ -1222,16 +1232,29 @@ function clearOfInfo() {
 // After each drawing, and when the window changes size: the board as big as the seats allow, then
 // everything placed round it kept clear of everything else, in this order.
 function fitAll() {
-  fitBoard();
-  fitRuns();
-  fitResults();
-  fitTotal();
-  fitLabels();
-  fitOdds();
-  fitDealer();
-  fitTags();
-  fitBets();
-  fitBubbles();
+  atRest(() => {
+    fitBoard();
+    fitRuns();
+    fitResults();
+    fitTotal();
+    fitLabels();
+    fitOdds();
+    fitDealer();
+    fitTags();
+    fitBets();
+    fitBubbles();
+  });
+}
+
+// What is placed is placed against where everything will be once it stops moving: cards still being
+// dealt (or waiting their turn to be), cards turning over and bets sliding out count where they will
+// land, not where they have got to (felt.css, .at-rest). The page is drawn only after, so nothing on
+// screen jumps and each move goes on as it was.
+function atRest(fn) {
+  const a = els.area;
+  if (!a || a.classList.contains('at-rest')) return fn();
+  a.classList.add('at-rest');
+  try { return fn(); } finally { a.classList.remove('at-rest'); }
 }
 
 // The board never goes under a player: where a seat's box or cards would reach over it, the middle of
@@ -1439,13 +1462,22 @@ function fitBubbles() {
   const placed = [];
   for (const b of bubbles) {
     const own = b.closest('.seat');
-    const avoid = [...seats.filter((x) => x !== own).flatMap((x) => seatParts(x)), ...seatParts(own, '.fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30'), ...bets, ...middle, ...top, ...chrome];
+    // What a place covers counts by how much it hides: a bet, the board, the pot or a control drawn
+    // over the message hides it (3); another player's box or cards, another message, or the talker's
+    // own labels or cards face up (2); the talker's own cards face down (1), unless the talker is you:
+    // your own cards count as much as anyone's.
+    const mine = (el) => (el.matches('.card:not(.face)') && !own.classList.contains('me') ? 1 : 2);
+    const avoid = [
+      ...seats.filter((x) => x !== own).flatMap((x) => seatParts(x).map((q) => [q, 2])),
+      ...[...own.querySelectorAll('.fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30')].map((el) => [rectOf(el), mine(el)]).filter(([q]) => shows(q)),
+      ...[...bets, ...middle, ...top, ...chrome].map((q) => [q, 3]),
+    ];
     const cost = () => {
       const r = rectOf(b);
       let n = 0;
-      for (const q of avoid) if (meets(r, q)) n++;
-      for (const q of placed) if (meets(r, q)) n++;
-      if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) n += 3;
+      for (const [q, k] of avoid) if (meets(r, q)) n += k;
+      for (const q of placed) if (meets(r, q)) n += 2;
+      if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) n += 4;
       return n;
     };
     const plate = rectOf(own.querySelector('.plate'));
@@ -1456,7 +1488,7 @@ function fitBubbles() {
     const h = plate.height;
     const side = b.classList.contains('in') ? 'in' : 'out';
     const ways = [];
-    for (const at of [side, side === 'in' ? 'out' : 'in']) for (const f of [0, -0.3, -0.6, 0.25]) ways.push({ at, f, g: 0 });
+    for (const at of [side, side === 'in' ? 'out' : 'in']) for (const f of [0, -0.3, -0.6, 0.25, 0.5]) ways.push({ at, f, g: 0 });
     // beside the box: toward the middle of the table first, then the outside, level with it or a
     // little higher or lower
     for (const by of [toward, toward === 'r' ? 'l' : 'r']) for (const g of [0, -0.35, 0.35]) ways.push({ at: 'by', side: by, f: 0, g });
@@ -2525,6 +2557,8 @@ function appendPn(entries) {
   const near = els.pnmsgs.scrollHeight - els.pnmsgs.scrollTop - els.pnmsgs.clientHeight < 60;
   if (els.pnmsgs.querySelector('.pn-empty')) els.pnmsgs.innerHTML = '';
   els.pnmsgs.insertAdjacentHTML('beforeend', msgs.map(pnLine).join(''));
+  // a long night's chat keeps its latest 400 lines, as the log keeps its latest 900
+  while (els.pnmsgs.childElementCount > 400) els.pnmsgs.firstElementChild.remove();
   if (near || msgs.some((e) => e.userId === myId())) els.pnmsgs.scrollTop = els.pnmsgs.scrollHeight;
 }
 // the field opens under the messages and they move up to make room, the latest line just above it
