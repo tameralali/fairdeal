@@ -251,13 +251,20 @@ export function geometry(n, portrait, holeN, shown = null, extra = 0, { wide: wi
 // in boxes (in units). Everything in the middle scales about the middle's own centre, which stays put;
 // so take the board at full size relative to that centre and find the largest scale that keeps it clear.
 // (Upright the seats keep above and below the board instead, and a smaller board would be too small.)
-export function boardFit({ area, center, boxes, portrait = false, bk = 1 }) {
+export function boardFit({ area, center, boxes, portrait = false, bk = 1, tags = false }) {
   const b = center && center.querySelector('.boards');
   let t = 1;
   if (b && boxes && boxes.length && !portrait) {
     const A = area.getBoundingClientRect();
     const u = A.width / 100;
-    const B = b.getBoundingClientRect();
+    // with tags, the board and the tags beside a hand run more than once, which reach out to its left
+    // (asked for only when they would reach a seat as the board is)
+    let B = b.getBoundingClientRect();
+    if (tags) for (const el of b.querySelectorAll('.rtags .rtag')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      B = { left: Math.min(B.left, r.left), right: Math.max(B.right, r.right), top: Math.min(B.top, r.top), bottom: Math.max(B.bottom, r.bottom), width: 1 };
+    }
     const K = center.getBoundingClientRect();
     if (B.width && u) {
       const kx = (K.left + K.right) / 2, ky = (K.top + K.bottom) / 2;

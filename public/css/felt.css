@@ -49,6 +49,8 @@
 }
 /* while someone's chat shows, their seat comes forward so the bubble is not hidden by a neighbour */
 :where(.table-area) .seat.talking { z-index: 3; }
+/* and where there was no clear place for it, over the neighbours' boxes too (the bets still over it) */
+:where(.table-area) .seat.talking.over { z-index: 4; }
 :where(.table-area) .seat.me { --boxw: calc(var(--u) * 26); --boxh: calc(var(--u) * 6.8); --cw: calc(var(--u) * 7.4); --reach: calc(var(--u) * 10.6); --textx: calc(var(--reach) + var(--u) * 4.2); z-index: 3; }
 .table-area.portrait .seat { --boxw: calc(var(--u) * 21); --boxh: calc(var(--u) * 7.2); --cw: calc(var(--u) * 6.3); --reach: calc(var(--u) * 8.2); --textx: calc(var(--reach) + var(--u) * 3.1); }
 .table-area.portrait .seat.me { --boxw: calc(var(--u) * 26.5); --boxh: calc(var(--u) * 7.8); --cw: calc(var(--u) * 9.2); --reach: calc(var(--u) * 11.6); --textx: calc(var(--reach) + var(--u) * 5.2); }
@@ -184,6 +186,13 @@
 :where(.table-area) .seat.upper .bubble.out { bottom: calc(100% + var(--u) * 1.7); }
 :where(.table-area) .seat.lower .bubble.out { top: calc(100% + var(--u) * 1.7); }
 :where(.table-area) .seat.upper .bubble.out::before, :where(.table-area) .seat.lower .bubble.in::before { top: auto; bottom: -.45em; border-bottom: 0; border-top: .5em solid var(--brass); }
+/* or beside the box, toward the middle of the table, pointing at it (fitBubbles) */
+:where(.table-area) .seat .bubble.by { top: calc(50% - 1.1em); bottom: auto; }
+:where(.table-area) .seat .bubble.by.r { left: calc(100% + var(--u) * .9); right: auto; }
+:where(.table-area) .seat .bubble.by.l { right: calc(100% + var(--u) * .9); left: auto; }
+:where(.table-area) .seat .bubble.by::before { top: .6em; bottom: auto; border: .5em solid transparent; }
+:where(.table-area) .seat .bubble.by.r::before { left: -.45em; right: auto; border-left: 0; border-right-color: var(--brass); }
+:where(.table-area) .seat .bubble.by.l::before { right: -.45em; left: auto; border-right: 0; border-left-color: var(--brass); }
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } }
 :where(.table-area) .seat.empty .plate {
   justify-content: center; background: rgba(255, 255, 255, .012); border: 1px dashed rgba(255, 255, 255, .2); box-shadow: none;
@@ -213,7 +222,7 @@
 /* ---------- bets and the dealer button ---------- */
 /* money on the felt stays readable: bets sit above the boxes and chat */
 :where(.table-area) .bet, :where(.table-area) .chipfly {
-  position: absolute; transform: translate(-50%, -50%); z-index: 4;
+  position: absolute; transform: translate(-50%, -50%); z-index: 5;
   font: 700 max(12px, calc(var(--u) * 1.65))/1 var(--num); color: var(--chip-ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em;
   background: var(--chip); padding: .44em .9em .42em; border-radius: 999px; white-space: nowrap;
   box-shadow: 0 calc(var(--u) * .15) calc(var(--u) * .55) rgb(0 0 0 / .3);
@@ -276,6 +285,9 @@
   background: rgba(0, 0, 0, .21); padding: .22em .55em .18em; border-radius: 999px;
 }
 :where(.table-area) .pot .total i { font-size: .72em; }
+/* where a seat reaches down to it (a crowded upright table), beside the pot instead (fitTotal) */
+:where(.table-area) .pot .total.side { right: auto; left: calc(100% + .35em); bottom: auto; top: 50%; translate: 0 -50%; }
+:where(.table-area) .pot .total.side.l { left: auto; right: calc(100% + .35em); }
 .table-area.portrait .pot { font-size: max(15px, calc(var(--u) * 2.7)); }
 /* boards: one column per board of a run (two on a double board), one row per run */
 :where(.table-area) .boards { display: grid; gap: calc(var(--u) * .7) calc(var(--u) * 1.6); align-items: center; justify-items: center; }
@@ -306,11 +318,16 @@
 :where(.table-area) .results { display: flex; flex-direction: column; gap: .3em; align-items: center; font: 400 max(11.5px, calc(var(--u) * 1.4))/1.25 var(--ui); text-align: center; }
 :where(.table-area) .results div { background: rgba(0, 0, 0, .25); padding: .35em .9em; border-radius: 999px; }
 :where(.table-area) .results b { color: #fff; font-weight: 900; }
+/* short of room even on one line: a size smaller */
+:where(.table-area) .results.tight { font-size: max(10.5px, calc(var(--u) * 1.15)); }
+:where(.table-area) .results.tight div { padding: .25em .75em; }
 :where(.table-area) .waiting { text-align: center; color: rgba(255, 255, 255, .88); font: 700 max(14px, calc(var(--u) * 1.65))/1.3 var(--ui); display: flex; flex-direction: column; gap: .7em; align-items: center; }
 :where(.table-area) .waiting small { font-weight: 400; }
 :where(.table-area) .waiting .muted { color: rgba(255, 255, 255, .78); }
 :where(.table-area) .waiting .btn { font-size: max(14px, calc(var(--u) * 1.55)); }
 :where(.table-area) .rit-note { font: 700 max(12px, calc(var(--u) * 1.4))/1.25 var(--ui); background: rgba(0, 0, 0, .35); padding: .5em 1em; border-radius: 999px; max-width: 90%; text-align: center; }
+:where(.table-area) .rit-note .rn-short, :where(.table-area) .rit-note.short .rn-long { display: none; }
+:where(.table-area) .rit-note.short .rn-short { display: inline; }
 :where(.table-area) .replay-btn {
   appearance: none; cursor: pointer; font: 700 max(11.5px, calc(var(--u) * 1.3))/1 var(--ui); color: rgba(255, 255, 255, .85);
   background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: .5em 1.05em;

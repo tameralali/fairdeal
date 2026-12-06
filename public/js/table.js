@@ -348,7 +348,7 @@ function placeArea(W, H, portrait, wide, aspect) {
     app.wide = wide;
     app.aspect = aspect;
     render();
-  } else { fitBoard(); fitLabels(); fitOdds(); fitDealer(); fitTags(); fitBets(); }
+  } else fitAll();
 }
 
 // ---------- render ----------
@@ -366,6 +366,8 @@ function render() {
 }
 app.render = render;
 
+const SIDEWAYS = window.matchMedia('(max-height: 520px) and (orientation: landscape)');
+
 // A vote to pause the tourney: a card at the top of the table while it is open, with the two answers for
 // everyone who votes (the one you gave lit), how many yes it needs and the seconds left.
 function renderPauseVote(s) {
@@ -377,9 +379,9 @@ function renderPauseVote(s) {
     el.id = 'pvote';
     el.setAttribute('role', 'status');
   }
-  // bottom right above the buttons on a wide screen (with them, in the bar along the bottom), over the
-  // top bar when narrower
-  const host = document.body.classList.contains('pn') ? els.mybar.parentNode : els.stage;
+  // bottom right above the buttons on a wide screen (with them, in the bar along the bottom), at the top
+  // of the column beside the table on a phone on its side, over the top bar otherwise
+  const host = document.body.classList.contains('pn') || SIDEWAYS.matches ? els.mybar.parentNode : els.stage;
   if (el.parentNode !== host) host.appendChild(el);
   // the card with the two buttons until you have voted; then, and for the one who asked, a slim line
   // with the count (tap it to change your vote), so it covers as little of the table as it can
@@ -1128,12 +1130,7 @@ function renderTable(s) {
   els.chips.innerHTML = chips;
   VC.paintVoice();
   els.center.innerHTML = centerHTML(s, R);
-  fitBoard();
-  fitLabels();
-  fitOdds();
-  fitDealer();
-  fitTags();
-  fitBets();
+  fitAll();
   animateOdds();
   clearOfInfo();
   // where the pot is, in % of the table, for the next chips that go into it or out of it
@@ -1217,23 +1214,270 @@ function clearOfInfo() {
   }
 }
 
+// After each drawing, and when the window changes size: the board as big as the seats allow, then
+// everything placed round it kept clear of everything else, in this order.
+function fitAll() {
+  fitBoard();
+  fitRuns();
+  fitResults();
+  fitTotal();
+  fitLabels();
+  fitOdds();
+  fitDealer();
+  fitTags();
+  fitBets();
+  fitBubbles();
+}
+
 // The board never goes under a player: where a seat's box or cards would reach over it, the middle of
 // the table is drawn smaller (--bk), just enough to keep clear of them all. The boxes come from the
 // layout (in units), not from the page, so cards still flying in from the middle do not count.
+// Some of what is in the middle stops shrinking at its smallest size (the pot's figures), so a size
+// worked out from the board as drawn at one scale is a little off at another: it is worked out again
+// at the new size until it settles, so the board comes out the same whatever size it was before.
 function fitBoard() {
   const c = els.center;
-  const t = boardFit({ area: els.area, center: c, boxes: app.boxes, portrait: app.portrait, bk: app.bk || 1 });
-  if (Math.abs(t - (app.bk || 1)) > 0.012 || (t === 1 && app.bk && app.bk !== 1)) {
+  const set = (t) => { if (t >= 1) c.style.removeProperty('--bk'); else c.style.setProperty('--bk', t.toFixed(3)); };
+  const was = app.bk || 1;
+  let bk = was;
+  let t = was;
+  for (let i = 0; i < 4; i++) {
+    t = boardFit({ area: els.area, center: c, boxes: app.boxes, portrait: app.portrait, bk });
+    if (Math.abs(t - bk) <= 0.003) break;
+    bk = t;
+    set(bk);
+  }
+  // a change of a hair is left alone, so the board does not twitch
+  if (Math.abs(t - was) > 0.012 || (t === 1 && was !== 1)) app.bk = t;
+  set(app.bk || 1);
+}
+
+const rectOf = (el) => el.getBoundingClientRect();
+const shows = (r) => r.width > 1 && r.height > 1;
+const meets = (a, c, k = 1) => a.left < c.right - k && c.left < a.right - k && a.top < c.bottom - k && c.top < a.bottom - k;
+// every seat's box, cards and the labels on them
+const seatParts = (root, sel = '.plate, .fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30') => [...root.querySelectorAll(sel)].map(rectOf).filter(shows);
+
+// Beside a hand run more than once, each run's tag sits by its row of cards, on the left. Where one
+// would reach a seat or a bet, the first of these that reaches nothing: the board a little smaller (to
+// 85% at the least), the tags listed under the board (the cards keep their size); then the same with
+// the tags cut to a line each (the winner or the best odds, no hands: the seats show those), the
+// board as small as it needs to be, and each run's number alone beside its row. With none of them
+// clear, whichever covers least. (The lines under the board count too, as fitResults would set them.)
+function fitRuns() {
+  const c = els.center;
+  c.classList.remove('runs-under', 'runs-tight', 'runs-bare');
+  const tags = [...c.querySelectorAll('.rtags .rtag')];
+  if (!tags.length || app.portrait) {
+    for (const el of c.querySelectorAll('.rtag .cut')) el.classList.remove('cut');
+    if (tags.length) fitRunList(tags);
+    return;
+  }
+  const parts = [...seatParts(els.seats), ...[...els.chips.querySelectorAll('.bet')].map(rectOf).filter(shows)];
+  const setBk = (t) => {
     app.bk = t;
     if (t >= 1) c.style.removeProperty('--bk');
     else c.style.setProperty('--bk', t.toFixed(3));
+  };
+  const put = (w) => {
+    setBk(w.bk);
+    c.classList.toggle('runs-under', w.under);
+    c.classList.toggle('runs-tight', w.tight);
+    c.classList.toggle('runs-bare', !!w.bare);
+    if (!w.under) stackTags(tags);
+    fitResults();
+  };
+  const covered = () => [...c.querySelectorAll('.rtags .rtag, .below .rlist .rtag, .below .results > div')]
+    .reduce((n, el) => { const r = rectOf(el); return shows(r) ? n + parts.filter((q) => meets(r, q)).length : n; }, 0);
+  const base = app.bk || 1;
+  // how small the board would have to be for the tags beside it, as they are or cut to a line: the
+  // tags' letters stop shrinking at their smallest size, so a step or two smaller is tried as well
+  const smaller = (tight) => {
+    put({ bk: base, under: false, tight });
+    const t = boardFit({ area: els.area, center: c, boxes: app.boxes, bk: base, tags: true });
+    return t < base - 0.012 ? [t, t - 0.05, t - 0.1].filter((x) => x >= 0.6) : [];
+  };
+  let best = null;
+  const tryWay = (w) => {
+    put(w);
+    const n = covered();
+    if (!best || n < best.n) best = { ...w, n };
+    return !n;
+  };
+  if (tryWay({ bk: base, under: false, tight: false })) return;
+  const full = smaller(false);
+  if (full.length && full[0] >= 0.85 && tryWay({ bk: full[0], under: false, tight: false })) return;
+  if (tryWay({ bk: base, under: true, tight: false })) return;
+  if (tryWay({ bk: base, under: false, tight: true })) return;
+  for (const t of smaller(true)) if (tryWay({ bk: t, under: false, tight: true })) return;
+  if (tryWay({ bk: base, under: true, tight: true })) return;
+  for (const t of full) if (tryWay({ bk: t, under: false, tight: false })) return;
+  // and at the last, beside the board each run's number alone, by its row
+  if (tryWay({ bk: base, under: false, tight: true, bare: true })) return;
+  put(best);
+}
+
+// Upright, the runs are listed under the board, one line each: the two best odds of a run at most (the
+// seats show everyone's), and where the list still reaches a seat, only the best, without the hands.
+function fitRunList(tags) {
+  for (const t of tags) for (const x of [...t.querySelectorAll('.rodds > span')].slice(2)) x.classList.add('cut');
+  const parts = seatParts(els.seats);
+  if (!tags.some((t) => { const r = rectOf(t); return parts.some((q) => meets(r, q)); })) return;
+  for (const t of tags) {
+    for (const x of [...t.querySelectorAll('.rodds > span')].slice(1)) x.classList.add('cut');
+    for (const x of t.querySelectorAll('.rhand')) x.classList.add('cut');
+  }
+}
+
+// On three or four runs the rows beside the board are close: a tag too tall for its row drops its
+// lowest odds, one at a time, and then the run's winning hand (the seats show it too), until it
+// clears the next run's tag.
+function stackTags(tags) {
+  for (const el of els.center.querySelectorAll('.rtags .cut')) el.classList.remove('cut');
+  for (let i = 0; i < tags.length - 1; i++) {
+    const room = rectOf(tags[i + 1]).top - 2;
+    for (let guard = 0; guard < 4 && rectOf(tags[i]).bottom > room; guard++) {
+      const odds = [...tags[i].querySelectorAll('.rodds > span:not(.cut)')];
+      const hand = tags[i].querySelector('.rhand:not(.cut)');
+      if (odds.length > 1) odds.at(-1).classList.add('cut');
+      else if (hand) hand.classList.add('cut');
+      else break;
+    }
+  }
+}
+
+// Under the board once a hand is over: who won what. Where the full lines would reach a seat (two
+// boards, side pots, a crowded table), they give way to one short line, set smaller if it has to be
+// (or left out, with no room even so: the seats show the winnings);
+// the hand's number under them steps aside the same way. A run list under the board (fitRuns) goes
+// first, leaving out the hands and then all but the best odds of each run. Upright, everything under
+// the board is one column that grows both ways as it gets longer: where any of it (Replay hand, the
+// runs listed) still reaches a seat, the result lines go altogether, as the winnings on the seats,
+// each run's tag and the log say who won what. The note under the board while the players pick how
+// many times to run it shortens the same way.
+function fitResults() {
+  const res = els.center.querySelector('.below .results');
+  const meta = els.center.querySelector('.below .meta');
+  const note = els.center.querySelector('.below .rit-note');
+  if (meta) meta.style.visibility = '';
+  if (note) { note.classList.remove('short'); note.style.visibility = ''; }
+  for (const el of els.center.querySelectorAll('.rlist .cut')) el.classList.remove('cut');
+  if (res) {
+    if (res.dataset.full) { res.innerHTML = res.dataset.full; delete res.dataset.full; }
+    res.classList.remove('tight');
+    res.style.display = '';
+  }
+  if (!res && !meta && !note) return;
+  const parts = seatParts(els.seats);
+  const clash = (el) => [...(el.children.length ? el.children : [el])].map(rectOf).filter(shows).some((r) => parts.some((q) => meets(r, q)));
+  const list = els.center.classList.contains('runs-under') && els.center.querySelector('.below .rlist');
+  if (list && clash(list)) {
+    for (const el of list.querySelectorAll('.rhand')) el.classList.add('cut');
+    if (clash(list)) for (const el of list.querySelectorAll('.rodds > span:not(:first-child)')) el.classList.add('cut');
+  }
+  if (res && clash(res)) {
+    if (res.dataset.short) { res.dataset.full = res.innerHTML; res.innerHTML = res.dataset.short; }
+    if (clash(res)) res.classList.add('tight');
+    // and with no room even so (a small window), none: the winnings show on the seats
+    if (clash(res)) res.style.display = 'none';
+  }
+  if (res && app.portrait && [...els.center.querySelectorAll('.below > *, .board .rtag, .boards .card:not(.slot)')].some((el) => shows(rectOf(el)) && clash(el))) res.style.display = 'none';
+  if (meta && clash(meta)) meta.style.visibility = 'hidden';
+  // while the players pick how many times to run it: the note in a few words, or none (their seats
+  // show each pick, and the pickers have the clock on their buttons)
+  const meetsSeat = (el) => { const r = rectOf(el); return shows(r) && parts.some((q) => meets(r, q)); };
+  if (note && meetsSeat(note)) {
+    note.classList.add('short');
+    if (meetsSeat(note)) note.style.visibility = 'hidden';
+  }
+}
+
+// The pot's running total sits over the pot's right end. On a crowded upright table a seat's cards can
+// reach down to it: then it goes beside the pot, right or left, or with no room there either it steps
+// aside (the pot and the bets still show what is in the middle).
+function fitTotal() {
+  const t = els.center.querySelector('.pot .total');
+  if (!t) return;
+  t.classList.remove('side', 'l');
+  t.style.visibility = '';
+  const parts = seatParts(els.seats);
+  const clear = () => { const r = rectOf(t); return !parts.some((q) => meets(r, q)); };
+  if (clear()) return;
+  for (const cls of [['side'], ['side', 'l']]) {
+    t.classList.add(...cls);
+    if (clear()) return;
+    t.classList.remove('side', 'l');
+  }
+  t.style.visibility = 'hidden';
+}
+
+// A chat message shows for a few seconds by the player's box, on the outside of the table where
+// there is room. Where it would cover a bet, someone's cards or box, or the board, it goes to the
+// other side of the box, or slides along it, or sits beside it, to the first place that covers
+// nothing (or the least: then it shows over the neighbour's box rather than under it).
+function fitBubbles() {
+  for (const x of els.seats.querySelectorAll('.seat.over')) x.classList.remove('over');
+  const bubbles = [...els.seats.querySelectorAll('.bubble')];
+  if (!bubbles.length) return;
+  for (const b of bubbles) b.style.translate = '';
+  const seats = [...els.seats.querySelectorAll('.seat')];
+  const bets = [...els.chips.querySelectorAll('.bet')].map(rectOf).filter(shows);
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .pot .total, .replay-btn, .results > div, .rit-note, .rtag')].map(rectOf).filter(shows);
+  const top = els.top ? [...els.top.querySelectorAll(':scope > *, :scope > * > *')].map(rectOf).filter(shows) : [];
+  // and the controls round the table: the side bar, the chat, the buttons and your own bar
+  const chrome = [...document.querySelectorAll('body.pn .pn-side, body.pn .pn-brand, body.pn .pn-info .pn-game > *, body.pn .pn-info .pn-tool, body.pn .pn-box, body.pn .pn-log, body.pn .pn-name, body.pn .pn-voice, #actions .act, #actions .turn-row > *, #mybar > *, #pvote')].map(rectOf).filter(shows);
+  const W = window.innerWidth, H = window.innerHeight;
+  const placed = [];
+  for (const b of bubbles) {
+    const own = b.closest('.seat');
+    const avoid = [...seats.filter((x) => x !== own).flatMap((x) => seatParts(x)), ...seatParts(own, '.fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30'), ...bets, ...middle, ...top, ...chrome];
+    const cost = () => {
+      const r = rectOf(b);
+      let n = 0;
+      for (const q of avoid) if (meets(r, q)) n++;
+      for (const q of placed) if (meets(r, q)) n++;
+      if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) n += 3;
+      return n;
+    };
+    const plate = rectOf(own.querySelector('.plate'));
+    const w = plate.width;
+    // which side of the box is toward the middle of the table
+    const A = rectOf(els.area);
+    const toward = (plate.left + plate.right) / 2 < (A.left + A.right) / 2 ? 'r' : 'l';
+    const h = plate.height;
+    const side = b.classList.contains('in') ? 'in' : 'out';
+    const ways = [];
+    for (const at of [side, side === 'in' ? 'out' : 'in']) for (const f of [0, -0.3, -0.6, 0.25]) ways.push({ at, f, g: 0 });
+    // beside the box: toward the middle of the table first, then the outside, level with it or a
+    // little higher or lower
+    for (const by of [toward, toward === 'r' ? 'l' : 'r']) for (const g of [0, -0.35, 0.35]) ways.push({ at: 'by', side: by, f: 0, g });
+    const put = (x) => {
+      b.classList.remove('in', 'out', 'by', 'l', 'r');
+      if (x.at === 'by') b.classList.add('by', x.side); else b.classList.add(x.at);
+      b.style.translate = x.f || x.g ? `${(x.f * w).toFixed(0)}px ${(x.g * h).toFixed(0)}px` : '';
+    };
+    let best = null;
+    for (const x of ways) {
+      put(x);
+      const c = cost();
+      if (!best || c < best.c) best = { ...x, c };
+      if (!c) break;
+    }
+    put(best);
+    // with no clear place on a crowded table, the message at least shows over the neighbour's box
+    if (best.c) {
+      const r = rectOf(b);
+      if (seats.some((x) => x !== own && seatParts(x).some((q) => meets(r, q)))) own.classList.add('over');
+    }
+    placed.push(rectOf(b));
   }
 }
 
 // What a hand makes hangs under the cards. A long one could reach over the player's own name and
 // numbers: then it moves left as far as the window allows, and on two boards it can go on two lines;
 // where it would still reach down over the player below, it moves up a little over the foot of the
-// cards. Whichever covers least (on a tie the label stays as it is).
+// cards, and where it reaches a player on its left, right just clear of them. Whichever covers least
+// (on a tie the label stays as it is).
 function fitLabels() {
   const seats = [...els.seats.querySelectorAll('.seat')];
   if (!seats.some((x) => x.querySelector('.plate > .made'))) return;
@@ -1251,10 +1495,13 @@ function fitLabels() {
   const at = labels.map((m) => (m ? rect(m) : null));
   const mv = (r, dx, dy) => ({ left: r.left - dx, right: r.right - dx, top: r.top - dy, bottom: r.bottom - dy });
   const others = (i) => seats.flatMap((x, j) => (j === i ? [] : at[j] ? [...fixed[j], at[j]] : fixed[j]));
+  // the board and the pot, and what hangs under the board, count too (a seat beside a small board)
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .rtag, .results > div, .replay-btn, .rit-note')].map(rect).filter(real);
   const cost = (r, i) => {
-    let n = r.left < 1 ? 1 : 0;
+    let n = r.left < 1 || r.right > window.innerWidth - 1 ? 1 : 0;
     if (who[i] && hit(r, who[i], 2)) n++;
     for (const q of others(i)) if (hit(r, q)) n++;
+    for (const q of middle) if (hit(r, q)) n++;
     return n;
   };
   // left, clear of the player's own name, as far as the window allows
@@ -1274,6 +1521,19 @@ function fitLabels() {
     if (two) ways.push({ r: two, dx: 0, two: true }, { r: two, dx: left(two, i), two: true });
     const dx = left(one, i);
     ways.push({ r: one, dx, dy: up(mv(one, dx, 0), i) });
+    // or right, just clear of whoever it reaches on its left, inside the window; or, moved left clear
+    // of the name, down off the foot of the cards just clear of what it reaches above
+    for (const w of [{ r: one }, two && { r: two, two: true }]) {
+      if (!w) continue;
+      let need = 0;
+      for (const q of others(i)) if (hit(w.r, q) && q.left < w.r.left) need = Math.max(need, q.right - w.r.left + 2);
+      if (need && w.r.right + need <= window.innerWidth - 2) ways.push({ ...w, dx: -need });
+      const lx = left(w.r, i);
+      const r = mv(w.r, lx, 0);
+      let drop = 0;
+      for (const q of [...others(i), ...(who[i] ? [who[i]] : [])]) if (hit(r, q) && q.top < r.top) drop = Math.max(drop, q.bottom - r.top + 2);
+      if (drop && drop <= (r.bottom - r.top) * 0.65) ways.push({ ...w, dx: lx, dy: -drop });
+    }
     let best = null;
     for (const w of ways) {
       const r = mv(w.r, w.dx, w.dy || 0);
@@ -1310,7 +1570,7 @@ function fitTags() {
       const t = x.querySelector('.plate > .tag');
       if (t && hit(r, t.getBoundingClientRect())) n++;
     });
-    if (r.top < 0 || r.bottom > window.innerHeight || top.some((q) => hit(r, q))) n += 2;
+    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth || top.some((q) => hit(r, q))) n += 2;
     return n;
   };
   // outside first, then inside, each also slid along the edge of the box either way: the first place
@@ -1345,7 +1605,7 @@ function fitOdds() {
   const hit = (a, c) => a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1;
   const seats = [...els.seats.querySelectorAll('.seat')];
   const partsOf = (x) => [...x.querySelectorAll('.plate, .fan:not(.toss) .card, .made, .tag, .dbtn')].map(R).filter(ok);
-  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost)')].map(R).filter(ok);
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .rtag, .results > div, .replay-btn, .rit-note')].map(R).filter(ok);
   const W = window.innerWidth, H = window.innerHeight;
   for (const el of odds) { el.style.left = el.style.top = el.style.right = el.style.transform = ''; }
   for (const el of odds) {
@@ -1399,7 +1659,7 @@ function fitDealer() {
     .flatMap((x) => [...x.querySelectorAll('.plate, .fan .card, .made, .eq, .tag')].map((el) => el.getBoundingClientRect()))
     .filter((r) => r.width && r.height);
   const mine = [...own.querySelectorAll('.made, .eq')].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
-  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .pot .total')].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .pot .total, .replay-btn, .results > div, .rit-note, .rtag')].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
   for (const corner of ['', 'br', 'tl', 'bl']) {
     d.dataset.corner = corner;
     const r = d.getBoundingClientRect();
@@ -1448,8 +1708,10 @@ function fitBets() {
     const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     for (let d = 3; d <= maxR; d += 3) {
       let best = null;
-      for (let k = 0; k < 24; k++) {
-        const th = (k / 24) * 2 * Math.PI;
+      // round each ring every 8px or so, so a narrow gap between two things is not stepped over
+      const n = Math.max(24, Math.ceil((2 * Math.PI * d) / 8));
+      for (let k = 0; k < n; k++) {
+        const th = (k / n) * 2 * Math.PI;
         const dx = d * Math.cos(th), dy = d * Math.sin(th);
         const q = at(dx, dy);
         if (!clear(q) || !onFelt(q)) continue;
@@ -1479,6 +1741,7 @@ function centerHTML(s, R) {
   const boardStart = app.dealt && app.dealt.length ? Math.max(...app.dealt.map((d) => d.ms)) + 350 : 0;
   let turned = 0;
   let grid = '';
+  let runList = '';
   if (bpr > 1 && !stacked) grid += `${runs > 1 ? '<span></span>' : ''}${Array.from({ length: bpr }, (_, i) => `<span class="bhead">Board ${i + 1}</span>`).join('')}`;
   // once the hand is over, each run (or board) names who won it
   const wins = boardWinners(h);
@@ -1533,6 +1796,8 @@ function centerHTML(s, R) {
     }).join('');
     const label = info.map((x, r) => `Run ${r + 1}: ${x.done && x.winners ? `${x.winners.map(nameOf).join(' and ')}${x.hand ? `, ${x.hand}` : ''}` : x.odds ? [...x.odds].map(([seat, ch]) => `${nameOf(seat)} ${pctText(ch)}`).join(', ') : 'to come'}`).join('. ');
     grid = `<div class="board runs" aria-label="${esc(label)}"><div class="rtags" aria-hidden="true">${tags}</div>${cols}</div>`;
+    // the same tags as a list under the board, for when beside it they would reach a seat (fitRuns)
+    if (!app.portrait) runList = `<div class="rlist" aria-hidden="true">${tags}</div>`;
   }
   for (let r = 0; r < (stackRuns ? 0 : runs); r++) {
     // one board a run: the winner under the run's name; two boards a run: under each board instead
@@ -1568,7 +1833,10 @@ function centerHTML(s, R) {
     // the pot's place is kept, so the board stays where it was as the results come in under it
     const again = `<button type="button" class="replay-btn" data-replay="${h.number}">Replay hand #${h.number}</button>`;
     above = `<div class="pot-spot"><div class="pot ghost" aria-hidden="true"><b>0</b></div>${app.portrait ? '' : again}</div>`;
-    below = `<div class="results">${resultLines(h).map((l) => `<div>${l}</div>`).join('')}</div>${app.portrait ? again : ''}`;
+    // and one short line ready for when the full lines would reach a seat (fitResults)
+    const full = resultLines(h).map((l) => `<div>${l}</div>`).join('');
+    const short = resultLines(h, true).map((l) => `<div>${l}</div>`).join('');
+    below = `${runList}<div class="results"${short !== full ? ` data-short="${esc(short)}"` : ''}>${full}</div>${app.portrait ? again : ''}`;
     if (t.waiting && t.waiting !== 'Waiting for players') below += `<div class="waiting"><small>${esc(t.waiting)}</small></div>`;
   } else {
     // the pot in the middle, and above it everything in, bets in front of the players included
@@ -1576,8 +1844,9 @@ function centerHTML(s, R) {
     above = h.pot > 0
       ? `<div class="pot">${out > 0 ? `<span class="total"><i>total</i> ${fmt(h.potTotal)}</span>` : ''}<b>${fmt(h.pot)}</b></div>`
       : `<div class="pot"><b><i>total</i> ${fmt(h.potTotal)}</b></div>`;
+    below += runList;
     if (h.phase === 'rit') {
-      below += `<div class="rit-note">All in: picking how many times to run it, <span data-ritclock></span></div>`;
+      below += `<div class="rit-note"><span class="rn-long">All in: picking how many times to run it, </span><span class="rn-short">Run it: </span><span data-ritclock>${ritLeft(h)}</span></div>`;
     } else if (h.rit && h.rit.result > 1 && !stackRuns) below += `<div class="rit-note">Running it ${TIMES[h.rit.result]}</div>`;
   }
   const bombWhy = h.bombReason === 'manual' ? 'called by the host' : h.bombReason === 'every' ? 'scheduled' : h.bombReason === 'percent' ? 'random' : '';
@@ -1587,7 +1856,9 @@ function centerHTML(s, R) {
     <div class="below">${below}<div class="meta">${bomb}<span>${esc(gameShort(h.gameType))} hand ${h.number}</span></div></div>`;
 }
 
-function resultLines(h) {
+// The lines under the board once a hand is over. short: one line, each winner and what they take in
+// all (the boards and the seats show the rest), for when the full lines would reach a seat.
+function resultLines(h, short = false) {
   const r = h.results;
   if (r.uncontested) {
     const w = r.payouts[0];
@@ -1595,6 +1866,15 @@ function resultLines(h) {
   }
   const nb = r.boards.length;
   const bpr = h.boardsPerRun || 1;
+  if (short) {
+    const word = bpr === 1 && nb > 1 ? 'runs' : 'boards';
+    const pays = r.payouts.filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount);
+    if (!pays.length) return [];
+    if (pays.length === 1) return [`<b>${esc(pays[0].name)}</b> wins ${fmt(pays[0].amount)}`];
+    const parts = pays.slice(0, 3).map((x) => `<b>${esc(x.name)}</b> ${fmt(x.amount)}`);
+    const list = pays.length > 3 ? `${parts.join(', ')} and ${pays.length - 3} more` : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+    return [nb > 1 ? `${list} over ${nb} ${word}` : list];
+  }
   // each board: every winner's total on it and the hand that won
   const per = Array.from({ length: nb }, () => new Map());
   const alone = new Map();
@@ -1768,15 +2048,22 @@ function turnRow(s, mine) {
 function raisePanel(L) {
   const to = Math.max(L.minTo, Math.min(L.maxTo, app.raiseTo ?? L.minTo));
   app.raiseTo = to;
+  // two rows on a computer (the sizes and the amount; Back, the slider and Raise), so it covers as
+  // little of the table as it can; on a phone the same parts stacked, the amount on top
   return `<div class="raise-panel" role="group" aria-label="${L.isBet ? 'Bet' : 'Raise'}">
-    <div class="rp-top"><span class="rp-what">${L.isBet ? 'Bet' : 'Raise to'}</span><input type="number" inputmode="decimal" step="${app.dec ? '0.01' : '1'}" value="${inp(to)}" data-amount aria-label="Amount"></div>
-    <div class="rp-sizes">${presetList(L).map((p) => `<button type="button" data-to="${p.to}">${p.label}</button>`).join('')}</div>
-    <div class="rp-slide">
-      <button type="button" class="rp-step" data-step="-1" aria-label="${fmt(L.bigBlind)} less" title="${fmt(L.bigBlind)} less (down arrow); hold to keep going"${to <= L.minTo ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-      <input type="range" class="big-range" min="${L.minTo}" max="${L.maxTo}" step="1" value="${to}" data-range aria-label="Amount">
-      <button type="button" class="rp-step" data-step="1" aria-label="${fmt(L.bigBlind)} more" title="${fmt(L.bigBlind)} more (up arrow); hold to keep going"${to >= L.maxTo ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+    <div class="rp-row">
+      <div class="rp-sizes">${presetList(L).map((p) => `<button type="button" data-to="${p.to}">${p.label}</button>`).join('')}</div>
+      <label class="rp-amt"><span class="rp-what">${L.isBet ? 'Bet' : 'Raise to'}</span><input type="number" inputmode="decimal" step="${app.dec ? '0.01' : '1'}" value="${inp(to)}" data-amount aria-label="${L.isBet ? 'Bet' : 'Raise to'}"></label>
     </div>
-    <div class="rp-foot"><button type="button" class="btn ghost" data-raise-back>Back</button><button type="button" class="act raise go" data-act="raise"><span class="al"><span data-raise-label>${raiseLabel(L, to)}</span> <span data-raise-amt>${fmt(to)}</span></span><kbd aria-hidden="true">Enter</kbd></button></div>
+    <div class="rp-row">
+      <button type="button" class="btn ghost rp-back" data-raise-back>Back</button>
+      <div class="rp-slide">
+        <button type="button" class="rp-step" data-step="-1" aria-label="${fmt(L.bigBlind)} less" title="${fmt(L.bigBlind)} less (down arrow); hold to keep going"${to <= L.minTo ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <input type="range" class="big-range" min="${L.minTo}" max="${L.maxTo}" step="1" value="${to}" data-range aria-label="Amount">
+        <button type="button" class="rp-step" data-step="1" aria-label="${fmt(L.bigBlind)} more" title="${fmt(L.bigBlind)} more (up arrow); hold to keep going"${to >= L.maxTo ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      </div>
+      <button type="button" class="act raise go" data-act="raise"><span class="al"><span data-raise-label>${raiseLabel(L, to)}</span> <span data-raise-amt>${fmt(to)}</span></span><kbd aria-hidden="true">Enter</kbd></button>
+    </div>
   </div>`;
 }
 
@@ -1874,7 +2161,7 @@ function renderActions(s) {
       const dim = by.size > 0 && k > 1 && !names.length && mine !== k;
       return `<button class="act ${k === 1 ? 'call' : 'raise'}${mine === k ? ' on' : ''}${names.length ? ' theirs' : ''}${dim ? ' dim' : ''}" data-run="${k}" aria-pressed="${mine === k}"${names.length ? ` aria-label="${esc(cap(TIMES[k]))}, picked by ${esc(names.join(' and '))}"` : ''}><span>${cap(TIMES[k])}</span>${names.length ? `<small class="who">${esc(names.join(', '))}</small>` : ''}</button>`;
     }).join('');
-    const box = `<div class="rit-box${seated ? ' over' : ''}" role="group" aria-label="Pick how many times to run it"><p>Run it how many times? <span data-ritclock></span><small class="rit-why">It runs more than once only if everyone picks the same number. Picking once settles it, and so does time running out before you agree.</small>${notes.length ? `<small class="rit-picks">${esc(notes.join(' '))}</small>` : ''}</p>${buttons}</div>`;
+    const box = `<div class="rit-box${seated ? ' over' : ''}" role="group" aria-label="Pick how many times to run it"><p>Run it how many times? <span data-ritclock>${ritLeft(h)}</span><small class="rit-why">It runs more than once only if everyone picks the same number. Picking once settles it, and so does time running out before you agree.</small>${notes.length ? `<small class="rit-picks">${esc(notes.join(' '))}</small>` : ''}</p>${buttons}</div>`;
     // the vote sits over the bar's usual places, which keep their room underneath it
     els.actions.innerHTML = seated ? `${turnRow(s, false)}<div class="act-row slots ghost" aria-hidden="true">${idleRow()}</div>${box}` : box;
     if (seated) document.body.classList.add('rit-open');
@@ -1884,7 +2171,7 @@ function renderActions(s) {
   let status = '';
   if (h && h.phase !== 'done') {
     if (h.phase === 'rit') {
-      status = 'The players in the hand are picking how many times to run it: everyone has to pick the same number, or it runs once. <span data-ritclock></span>';
+      status = `The players in the hand are picking how many times to run it: everyone has to pick the same number, or it runs once. <span data-ritclock>${ritLeft(h)}</span>`;
     } else if (h.actorSeat !== null && h.actorSeat !== undefined) {
       const a = s.seats[h.actorSeat];
       if (a && a.userId !== s.me.userId) status = `Waiting for ${esc(a.name)}`;
@@ -2102,6 +2389,10 @@ function askFold() {
 }
 
 // ---------- clock ----------
+// the seconds left to pick how many times to run it, written in at once so what holds it has its
+// width from the start (tick keeps it going)
+const ritLeft = (h) => (h && h.ritDeadline ? `${Math.max(0, Math.ceil((h.ritDeadline - now()) / 1000))}s left` : '');
+
 function tick() {
   const t = now();
   paintVoteClock();

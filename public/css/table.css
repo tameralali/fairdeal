@@ -107,20 +107,26 @@ html, body { overflow: hidden; }
 /* the raise panel: what to raise to, the bet sizes, a big slider, and Raise */
 .raise-panel {
   position: absolute; right: 0; bottom: 0; z-index: 6; width: max(100%, 470px);
-  display: grid; gap: 14px; padding: 16px; border-radius: 22px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "amt amt" "sizes sizes" "slide slide" "back go";
+  gap: 14px 10px; padding: 16px; border-radius: 22px;
   background: rgb(36 36 38 / .9); -webkit-backdrop-filter: blur(28px) saturate(1.6); backdrop-filter: blur(28px) saturate(1.6);
   border: 1px solid var(--hair); box-shadow: 0 -10px 50px rgb(0 0 0 / .5);
 }
-.rp-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* on a phone (and anywhere short of room) the parts stacked: the amount, the sizes, the slider, then
+   Back and Raise */
+.rp-row { display: contents; }
+.rp-amt { grid-area: amt; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rp-sizes { grid-area: sizes; }
+.rp-slide { grid-area: slide; }
 .rp-what { font: 600 15px/1 var(--ui); color: var(--muted); }
-.rp-top input {
+.rp-amt input {
   width: 200px; height: 52px; padding: 0 16px; text-align: right;
   font: 700 26px/1 var(--num); font-variant-numeric: tabular-nums; letter-spacing: -.01em; color: var(--text);
   background: var(--fill); border: 1px solid transparent; border-radius: 14px;
 }
-.rp-top input:focus { border-color: var(--brass); box-shadow: 0 0 0 3px var(--focus); }
-.rp-top input::-webkit-inner-spin-button, .rp-top input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.rp-top input { -moz-appearance: textfield; appearance: textfield; }
+.rp-amt input:focus { border-color: var(--brass); box-shadow: 0 0 0 3px var(--focus); }
+.rp-amt input::-webkit-inner-spin-button, .rp-amt input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.rp-amt input { -moz-appearance: textfield; appearance: textfield; }
 .rp-sizes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .rp-sizes button {
   height: 46px; padding: 0 6px; cursor: pointer; white-space: nowrap;
@@ -146,9 +152,28 @@ html, body { overflow: hidden; }
 .big-range::-moz-range-track { height: 10px; border-radius: 5px; background: rgb(118 118 128 / .32); }
 .big-range::-moz-range-progress { height: 10px; border-radius: 5px; background: var(--brass); }
 .big-range::-moz-range-thumb { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 3px 10px rgb(0 0 0 / .45); }
-.rp-foot { display: flex; gap: 10px; }
-.rp-foot .btn { height: 56px; padding: 0 22px; font-size: 16px; border-radius: 14px; }
-.rp-foot .act.go { flex: 1; min-width: 0; height: 56px; }
+.rp-back { grid-area: back; height: 56px; padding: 0 22px; font-size: 16px; border-radius: 14px; }
+.raise-panel .act.go { grid-area: go; width: auto; min-width: 0; height: 56px; }
+/* on a computer, two rows, so it covers as little of the table as it can: the bet sizes and the
+   amount, then Back, the slider between its minus and plus, and Raise. In the wide layout it sits
+   above the buttons; narrower, over the bar (your turn and the buttons), a little wider than it. */
+@media (min-width: 641px) and (min-height: 521px) {
+  .raise-panel { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 20px; }
+  .rp-row { display: flex; align-items: center; gap: 8px; }
+  .rp-row > .rp-sizes { flex: 1; min-width: 0; gap: 6px; }
+  .rp-sizes button { padding: 0 4px; font-size: 14.5px; }
+  .rp-amt { flex: none; width: 150px; }
+  .rp-amt .rp-what { display: none; }
+  .rp-amt input { width: 100%; height: 46px; padding: 0 12px; font-size: 22px; border-radius: 12px; }
+  .rp-row > .rp-back { flex: none; height: 52px; padding: 0 16px; }
+  .rp-row > .rp-slide { flex: 1; min-width: 0; grid-template-columns: 46px minmax(0, 1fr) 46px; gap: 8px; }
+  .raise-panel .rp-row > .act.go { flex: none; height: 52px; padding: 0 18px; gap: 10px; }
+  /* its key beside the words, not in the corner where a long amount would run under it */
+  .raise-panel .rp-row > .act.go kbd { position: static; flex: none; }
+  body:not(.pn) .raise-panel { width: max(100%, min(640px, calc(100vw - 28px))); gap: 8px; padding: 8px; }
+  body:not(.pn) .rp-sizes button, body:not(.pn) .rp-amt input, body:not(.pn) .rp-step { height: 42px; }
+  body:not(.pn) .rp-row > .rp-back, body:not(.pn) .raise-panel .rp-row > .act.go { height: 46px; }
+}
 /* after the hand: show all your cards, or one */
 .show-panel {
   position: absolute; right: 0; bottom: 0; z-index: 5; display: grid; gap: 10px; width: 330px; padding: 12px;
@@ -335,8 +360,9 @@ html, body { overflow: hidden; }
   .drawer { position: fixed; right: 0; top: 40px; bottom: 0; z-index: 50; box-shadow: -20px 0 40px rgba(0, 0, 0, .5); width: min(340px, 92vw); }
   .mybar { flex-direction: column; align-items: stretch; }
   .mybar .btn { width: 100%; font-size: 14px; padding: .5em .6em; }
-  body.my-turn .mybar { display: none; }
+  body.my-turn .mybar, body.rit-open .mybar { display: none; }
   .actionbar { margin-left: 0; align-items: stretch; }
+  .rit-box .rit-why { display: none; }
   .sizing { flex-wrap: wrap; padding: 6px; }
   .sizing .presets { width: 100%; }
   .sizing .presets button { flex: 1; padding: 6px 2px; font-size: 12.5px; }
@@ -349,6 +375,16 @@ html, body { overflow: hidden; }
   .act .amt { font-size: 16px; }
   .act kbd { display: none; }
   .rit-box { flex-direction: column; align-items: stretch; }
+  /* in the column the words take their own height (not a row's width) and the buttons keep theirs */
+  .rit-box p { flex: none; max-width: none; }
+  .rit-box > .act { flex: none; }
+  /* showing your cards fits the column, however many cards */
+  .show-panel, .show-panel.n4, .show-panel.n5 { width: auto; padding: 8px; gap: 8px; border-radius: 16px; }
+  .show-panel .sp-all { height: 46px; font-size: 16px; }
+  .show-panel .sp-row { height: 50px; gap: 5px; }
+  .show-panel .sp-one { min-width: 0; font-size: 19px; border-radius: 10px; }
+  .show-panel .sp-one .sp-su { width: 16px; height: 16px; }
+  .show-panel kbd { display: none; }
   .status-line { font-size: 14px; }
 }
 
@@ -426,6 +462,14 @@ button.tb-clock:hover { border-color: var(--line); }
 .act-row.slots > .act .al { flex-wrap: wrap; justify-content: center; row-gap: 2px; white-space: normal; text-align: center; }
 .act-row.slots > .act .amt { white-space: nowrap; }
 @media (max-width: 640px), (max-height: 520px) and (orientation: landscape) { .act-row.slots { grid-auto-columns: minmax(0, 1fr); } .act-row.slots > .act { padding-left: 4px; padding-right: 4px; } }
+/* a phone on its side has a narrow column for them: two by two, Call and Raise over Check and Fold,
+   always the same places */
+@media (max-height: 520px) and (orientation: landscape) {
+  .act-row.slots { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  /* the raise panel needs the column's height: while it is open it stands in for them, with its own
+     Back and Raise */
+  .actionbar:has(> .raise-panel) > .act-row { display: none; }
+}
 /* a place whose words have just changed flashes them, and takes no click for that half second */
 .act.changed { animation: slot-changed .5s ease-out both; animation-delay: calc(var(--ce, 0ms) * -1); }
 @keyframes slot-changed { from { box-shadow: 0 0 0 3px rgb(255 255 255 / .85); filter: brightness(1.3); } }
@@ -468,12 +512,26 @@ button.tb-clock:hover { border-color: var(--line); }
   body.bar-fixed .show-panel .sp-one { min-width: 0; font-size: 20px; border-radius: 11px; }
   body.bar-fixed .show-panel .sp-one .sp-su { width: 17px; height: 17px; }
   body.bar-fixed .show-panel kbd { display: none; }
-  body.bar-fixed .actionbar > .raise-panel { left: 8px; right: 8px; bottom: calc(100% + 6px); width: auto; z-index: 70; }
+  /* the raise panel lies over the bar (your turn and the buttons, which it stands in for while open)
+     in three short rows, the sizes and the amount, the slider, Back and Raise, so it reaches as little
+     of the table as it can and your own cards stay in sight above it */
+  body.bar-fixed .actionbar > .raise-panel {
+    left: 0; right: 0; bottom: 0; width: auto; z-index: 70; gap: 8px 6px; padding: 10px 12px 12px; border-radius: 20px 20px 0 0;
+    grid-template-columns: auto minmax(0, 1fr) 108px; grid-template-areas: "sizes sizes amt" "slide slide slide" "back go go";
+  }
+  body.bar-fixed .rp-amt .rp-what { display: none; }
+  body.bar-fixed .rp-amt input { width: 100%; height: 42px; padding: 0 8px; font-size: 17px; border-radius: 11px; }
+  body.bar-fixed .rp-sizes { gap: 5px; }
+  body.bar-fixed .rp-sizes button { height: 42px; padding: 0 2px; font-size: 12.5px; border-radius: 11px; }
+  body.bar-fixed .rp-slide { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
+  body.bar-fixed .rp-step { height: 42px; }
+  body.bar-fixed .rp-back, body.bar-fixed .raise-panel .act.go { height: 48px; }
+  body.bar-fixed .rp-back { padding: 0 16px; }
   body.bar-fixed .ghost-note, body.bar-fixed .rit-why { display: none; }
   .act.back-big { width: auto; flex: 1; height: 56px; font-size: 19px; }
   .xt { height: 38px; padding: 0 14px; font-size: 12.5px; }
   .xt kbd { display: none; }
-  .rp-foot .btn, .rp-foot .act.go { height: 52px; }
+  .rp-back, .raise-panel .act.go { height: 52px; }
   .rp-sizes button { height: 44px; font-size: 13px; }
   body.bar-fixed.my-turn .mybar, body.bar-fixed.rit-open .mybar { display: flex; visibility: hidden; }
   body.bar-fixed.my-turn .act-mute { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 46px; padding: 0; }
@@ -562,6 +620,34 @@ body:not(.pn) .pvote .pv-long { display: none; }
 body:not(.pn) .pvote .pv-btns .btn { padding: 10px 12px; font-size: 14px; }
 body:not(.pn) .pvote.slim { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 12px); padding: 0; }
 body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-size: 12.5px; padding: 7px 14px; }
+/* phones on their side: at the top of the column beside the table, clear of the seats */
+@media (max-height: 520px) and (orientation: landscape) {
+  body:not(.pn) .pvote, body:not(.pn) .pvote.slim {
+    position: static; order: 99; transform: none; width: auto; max-width: none; margin: 0;
+    flex-direction: column; align-items: stretch; gap: 8px; padding: 10px; border-radius: 14px; box-shadow: none;
+  }
+  body:not(.pn) .pvote .pv-txt b { white-space: normal; }
+  body:not(.pn) .pvote .pv-txt small { white-space: normal; }
+  body:not(.pn) .pvote .pv-btns .btn { flex: 1; }
+  body:not(.pn) .pvote.slim { padding: 0; }
+  /* while it asks for your vote, it takes the place of your own buttons (I'm away, Call 30...) */
+  body:has(.pvote:not(.slim)) .mybar { display: none; }
+  /* on your turn (and while picking how many times to run it) your own buttons go, room and all: a
+     short laptop keeps their room so the table does not shift, but here they are in the column beside
+     it, and the turn needs the room */
+  body.bar-fixed.my-turn:not(.pn) .mybar, body.bar-fixed.rit-open:not(.pn) .mybar { display: none; }
+  /* the raise panel, tighter, so it fits the column under your turn's clock */
+  .raise-panel { gap: 8px 6px; padding: 10px; border-radius: 16px; }
+  .rp-amt input { width: 100%; height: 44px; font-size: 21px; }
+  .rp-what { font-size: 13px; }
+  .rp-sizes { gap: 4px; }
+  .rp-sizes button { min-width: 0; height: 40px; padding: 0 2px; font-size: 12px; border-radius: 10px; }
+  .rp-slide { grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 6px; }
+  .rp-step { height: 40px; }
+  .rp-back, .raise-panel .act.go { height: 46px; }
+  .rp-back { padding: 0 12px; font-size: 14px; }
+  .raise-panel .act.go { font-size: 14px; }
+}
 .announce .an-clock { width: 40px; height: 40px; flex: none; }
 .announce .an-hand { transform-origin: 20px 20px; animation: an-sweep 1.3s ease-in-out .15s 1 both; }
 .announce .an-txt b { display: block; font: 900 20px/1.1 var(--ui); white-space: nowrap; }
@@ -613,6 +699,13 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
 .rtag .rodds b { font-weight: 700; color: rgb(255 255 255 / .85); }
 .rtag .rodds .up, .rtag .rodds .up b { color: #4cd964; }
 .rtag .rodds .down, .rtag .rodds .down b { color: #ff7a6e; }
+/* a tag too tall for its row (three or four runs) leaves out its lowest odds, then the hand */
+.rtag .cut { display: none; }
+/* short of room even so: each run's tag on one line, its winner or its best odds */
+.center.runs-tight .rtag .rhand, .center.runs-tight .rtag .rodds > span:not(:first-child) { display: none; }
+/* and at the last, each run's number alone, close by its row */
+.center.runs-bare .rtag .rbody, .center.runs-bare .rtag .rw { display: none; }
+.center.runs-bare .rtags { right: calc(100% + var(--u) * .4); }
 /* upright there is no room beside the runs: they are listed under the board, one line each */
 .table-area.portrait .boards.stackruns .board.runs { flex-wrap: wrap; justify-content: center; row-gap: calc(var(--u) * 1); }
 /* (as wide as the cards and no wider: the list does not widen the board) */
@@ -620,22 +713,28 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
   position: static; order: 9; flex: 0 0 100%; width: auto; height: auto; contain: inline-size;
   display: flex; flex-direction: column; align-items: stretch; gap: 2px;
 }
-.table-area.portrait .rtag {
+.table-area.portrait .rtag, .rlist .rtag {
   position: static; align-items: baseline; gap: .5em; padding: .16em .6em; border-radius: 7px; background: rgb(0 0 0 / .2);
   font-size: 11px; line-height: 1.22; color: rgb(235 235 245 / .6); white-space: normal; min-width: 0;
 }
-.table-area.portrait .rtag .rbody > * { white-space: nowrap; }
+.table-area.portrait .rtag .rbody > *, .rlist .rtag .rbody > * { white-space: nowrap; }
+/* on a computer, where the tags beside the runs would reach a seat, the same list under the board */
+.center .rlist { display: none; }
+.center.runs-under .rtags { display: none; }
+.center.runs-under .rlist { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.rlist .rtag { font-size: max(11px, calc(var(--u) * 1.05)); padding: .2em .75em; }
 /* after a hand run more than once the runs say it all: no hand number under them (upright, not even
    while it runs); upright, none either after a hand on two boards, which needs the room */
 .table-area.portrait .boards.stackruns ~ .below .meta, .boards.stackruns ~ .below .results ~ .meta,
 .table-area.portrait .boards.b2 ~ .below .results ~ .meta { display: none; }
 /* and the replay button stays narrow enough to pass between the seats at the sides */
 .table-area.portrait .replay-btn { font-size: 12px; padding: .45em .95em; }
-.table-area.portrait .rtag .rw { display: none; }
-.table-area.portrait .rtag > i { min-width: 1em; padding: 0; }
-.table-area.portrait .rtag .rbody { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: .7em; row-gap: .1em; }
-.table-area.portrait .rtag .rwin { font-size: 1.05em; max-width: 8em; }
-.table-area.portrait .rtag.done .rwin::after { content: ' wins'; font-weight: 600; color: rgb(235 235 245 / .6); }
+.table-area.portrait .rtag .rw, .rlist .rtag .rw { display: none; }
+.table-area.portrait .rtag > i, .rlist .rtag > i { min-width: 1em; padding: 0; }
+.table-area.portrait .rtag .rbody, .rlist .rtag .rbody { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: .7em; row-gap: .1em; }
+.table-area.portrait .rtag .rwin, .rlist .rtag .rwin { font-size: 1.05em; max-width: 8em; }
+.table-area.portrait .rtag.done .rwin::after, .rlist .rtag.done .rwin::after { content: ' wins'; font-weight: 600; color: rgb(235 235 245 / .6); }
+.rlist .rtag .cut { display: none; }
 /* two boards a run: each board's winner in a caption under it */
 .boards.capped { row-gap: calc(var(--u) * 2.1); margin-bottom: calc(var(--u) * 1.7); }
 .board.capd { position: relative; }
@@ -671,6 +770,8 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
   }
   .chat-fab svg { width: 22px; height: 22px; }
   .chat-fab .unread { position: absolute; top: -5px; right: -5px; }
+  /* out of the way while the raise panel is open over the bottom */
+  body:has(.raise-panel) .chat-fab { display: none; }
   /* chat opens as a sheet from the bottom, the table still showing above it, and stays above the keyboard */
   .drawer {
     position: fixed; left: 0; right: 0; top: auto; bottom: var(--kb, 0px); width: auto; z-index: 60;
