@@ -78,26 +78,15 @@ function connect() {
     if (e.message === 'moved') location.reload();
   });
   socket.on('state', onState);
-  socket.on('log:reset', (entries) => { app.logs = entries; renderLog(); renderPnChat(); });
+  socket.on('log:reset', (entries) => { app.logs = entries; app.logHeld = []; app.logFor = new WeakMap(); renderLog(); renderPnChat(); });
   socket.on('log', (entries) => {
-    // a ping: always for someone adding chips, and for someone else's message unless chat sounds are off
-    // (Sound, in the menu on the left or the speaker in the top bar, still silences everything)
-    const others = entries.filter((e) => e.kind === 'chat' && (e.note ? e.by !== myId() : !!e.userId && e.userId !== myId()));
-    if (others.length && soundOn() && (others.some((e) => e.note) || prefs.chatSound !== false)) playSound('ping');
-    app.logs.push(...entries);
-    if (app.logs.length > 900) app.logs.splice(0, app.logs.length - 900);
-    appendLog(entries);
-    appendPn(entries);
-    bubbles(entries);
-    for (const e of entries) {
-      if (!/bounty/.test(e.kind || '')) continue;
-      const m = /^(.+?) won with 7-2 and collects the (.+?) bounty from (.+): (.+)$/.exec(e.text);
-      if (m) announce(`${m[1]} won with 7-2`, `${m[4]} bounty: ${m[2]} from ${m[3]}`, 'bounty');
-    }
-    if (!wideChat() && els.drawer.classList.contains('collapsed')) {
-      const fresh = entries.filter((e) => e.kind === 'chat' && (e.note ? e.by !== myId() : e.userId !== myId())).length;
-      if (fresh) { app.unread += fresh; paintUnread(); }
-    }
+    // chat shows at once; the game's own lines come with the state sent just after them, and go into
+    // the log as the table draws it (each action waits for its moment on screen), so the log never
+    // tells what the table has not shown yet: an action, a winner, a bounty
+    const game = entries.filter((e) => e.kind !== 'chat');
+    if (game.length) (app.logHeld ||= []).push(...game);
+    const chat = entries.filter((e) => e.kind === 'chat');
+    if (chat.length) takeLog(chat);
   });
   socket.on('toast', (t) => toast(t.text));
   socket.on('request', (r) => {
@@ -105,6 +94,28 @@ function connect() {
     toast(`${r.name} ${r.type === 'seat' ? 'asked for a seat' : 'asked to add chips'} (${r.amount})`);
   });
   socket.on('hands:revealed', ({ through }) => app.fair.onRevealed(through, fetchRecord));
+}
+
+// New lines for the log, the chat and the bubbles.
+function takeLog(entries) {
+  // a ping: always for someone adding chips, and for someone else's message unless chat sounds are off
+  // (Sound, in the menu on the left or the speaker in the top bar, still silences everything)
+  const others = entries.filter((e) => e.kind === 'chat' && (e.note ? e.by !== myId() : !!e.userId && e.userId !== myId()));
+  if (others.length && soundOn() && (others.some((e) => e.note) || prefs.chatSound !== false)) playSound('ping');
+  app.logs.push(...entries);
+  if (app.logs.length > 900) app.logs.splice(0, app.logs.length - 900);
+  appendLog(entries);
+  appendPn(entries);
+  bubbles(entries);
+  for (const e of entries) {
+    if (!/bounty/.test(e.kind || '')) continue;
+    const m = /^(.+?) won with 7-2 and collects the (.+?) bounty from (.+): (.+)$/.exec(e.text);
+    if (m) announce(`${m[1]} won with 7-2`, `${m[4]} bounty: ${m[2]} from ${m[3]}`, 'bounty');
+  }
+  if (!wideChat() && els.drawer.classList.contains('collapsed')) {
+    const fresh = entries.filter((e) => e.kind === 'chat' && (e.note ? e.by !== myId() : e.userId !== myId())).length;
+    if (fresh) { app.unread += fresh; paintUnread(); }
+  }
 }
 
 // What a seated player says shows for a few seconds in a bubble by their seat.
@@ -158,6 +169,8 @@ const ACT_GAP = 450, ACT_GAP_BUSY = 220, ROUND_HOLD = 700, SHOW_HOLD = 1000, AFT
 function onState(s) {
   app.offset = s.serverNow - Date.now();
   app.fair.onState(s);
+  // the log's lines sent just before this state go in when it is drawn
+  if (app.logHeld?.length) { (app.logFor ||= new WeakMap()).set(s, app.logHeld); app.logHeld = []; }
   (app.queue ||= []).push(s);
   pump();
 }
@@ -188,6 +201,15 @@ function pump() {
     // bets that were out and are gone (into the pot): the next street's cards wait for them
     if (prev?.hand && next.hand && prev.hand.number === next.hand.number && prev.hand.players.some((p) => p.bet > 0) && next.hand.players.every((p) => !p.bet)) app.sweptAt = now;
     show(next, prev);
+    // the log catches up with what is drawn: a round's last action with its chips; at a showdown the
+    // hands shown with the cards turning over, and who collected the pot with it going to them
+    const lines = app.logFor?.get(s);
+    if (lines) {
+      const now = reveal ? lines.filter((e) => e.kind === 'show') : lines;
+      const later = reveal ? lines.filter((e) => e.kind !== 'show') : [];
+      if (later.length) app.logFor.set(s, later); else app.logFor.delete(s);
+      if (now.length) takeLog(now);
+    }
   }
 }
 
@@ -1531,12 +1553,15 @@ function fitTotal() {
 // A chat message shows for a few seconds by the player's box, on the outside of the table where
 // there is room. Where it would cover a bet, someone's cards or box, or the board, it goes to the
 // other side of the box, or slides along it, or sits beside it, to the first place that covers
-// nothing (or the least: then it shows over the neighbour's box rather than under it).
+// nothing (or the least: then it shows over the neighbour's box rather than under it). Past the
+// edge of the window, or where every place would hide a good deal, it does not show: the message
+// is in the chat all the same.
+const BUBBLE_NONE = 5;
 function fitBubbles() {
   for (const x of els.seats.querySelectorAll('.seat.over')) x.classList.remove('over');
   const bubbles = [...els.seats.querySelectorAll('.bubble')];
   if (!bubbles.length) return;
-  for (const b of bubbles) b.style.translate = '';
+  for (const b of bubbles) { b.style.translate = ''; b.classList.remove('none'); }
   const seats = [...els.seats.querySelectorAll('.seat')];
   const bets = [...els.chips.querySelectorAll('.bet')].map(rectOf).filter(shows);
   const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .pot .total, .replay-btn, .results > div, .rit-note, .rtag')].map(rectOf).filter(shows);
@@ -1561,7 +1586,8 @@ function fitBubbles() {
       let n = 0;
       for (const [q, k] of avoid) if (meets(r, q)) n += k;
       for (const q of placed) if (meets(r, q)) n += 2;
-      if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) n += 4;
+      // past the edge of the window the message is cut off: no use (a pixel or two aside)
+      if (r.left < -2 || r.top < -2 || r.right > W + 2 || r.bottom > H + 2) n += 12;
       return n;
     };
     const plate = rectOf(own.querySelector('.plate'));
@@ -1592,12 +1618,16 @@ function fitBubbles() {
       if (!c) break;
     }
     put(best);
+    // where every place would hide a good deal (a phone with seven at the table), there is no bubble:
+    // the message is in the chat
+    const none = best.c >= BUBBLE_NONE;
+    b.classList.toggle('none', none);
     // with no clear place on a crowded table, the message at least shows over the neighbour's box
-    if (best.c && best.at !== 'on') {
+    if (best.c && !none && best.at !== 'on') {
       const r = rectOf(b);
       if (seats.some((x) => x !== own && seatParts(x).some((q) => meets(r, q)))) own.classList.add('over');
     }
-    placed.push(rectOf(b));
+    if (!none) placed.push(rectOf(b));
   }
 }
 
