@@ -85,6 +85,9 @@
 .checks li.okc .i { color: var(--ok); }
 .checks li.badc .i { color: var(--danger); }
 .hexline { font: 13px/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+/* a fingerprint on its own breaks, where it must, into even lines (it is written in groups of 16) rather
+   than leaving a character or two on a line of their own */
+.hexline.halves { overflow-wrap: normal; text-wrap: balance; }
 .seal-pair { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
 .seal-pair figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); text-align: center; }
 .fair-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: .5rem; max-width: 62ch; }

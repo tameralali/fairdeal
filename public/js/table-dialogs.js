@@ -357,8 +357,8 @@ export function hostDialog({ tab = null } = {}) {
           ${t.handNumber === 0 ? `<label><span class="lbl">Players to start</span><select name="minPlayers"><option value="${st.minPlayers || 2}" selected>${st.minPlayers || 2}</option></select></label>` : ''}
           ${tour ? '' : `<label><span class="lbl">Rathole time</span><select name="rathole">${(RATHOLE.some(([m]) => m === (st.ratholeMinutes || 0)) ? RATHOLE : [...RATHOLE, [st.ratholeMinutes, `${st.ratholeMinutes} minutes`]]).map(([m, l]) => opt(m, l, st.ratholeMinutes || 0)).join('')}</select></label>`}
         </div>
-        <p class="hint" data-seat-hint></p>
         <p class="hint">${t.handNumber === 0 ? 'The first hand waits until the players to start are in. ' : ''}${tour ? '' : esc(ratholeHint)}</p>
+        <p class="hint" data-seat-hint></p>
         <label class="check"><input type="checkbox" name="autoApprove" ${st.autoApprove ? 'checked' : ''}> Approve seat and chip requests automatically<small>Leave off to approve every buy-in and rebuy yourself.</small></label>
         <label class="check"><input type="checkbox" name="straddle" ${st.straddle ? 'checked' : ''}> Allow a straddle<small>The player under the gun can post twice the big blind before the deal, and acts last before the flop. Each player turns it on for themselves.</small></label>
         <div class="field-grid">
@@ -751,7 +751,7 @@ export function fairDialog() {
       <div class="big-seal">${sealSVG(f.commitment, 88)}
         <div><h3 style="margin:0">Hand #${f.handNumber} is sealed</h3>
           <p class="muted" style="margin:.3rem 0">${f.contributions} player input${f.contributions === 1 ? '' : 's'} received${s.me.seated ? (f.iContributed ? ', including yours' : ', yours is on its way') : ''}.</p>
-          <p class="hexline" style="margin:0">${esc(f.commitment)}</p></div></div>
+          <p class="hexline halves" style="margin:0">${(f.commitment.match(/.{1,16}/g) || []).map(esc).join('<wbr>')}</p></div></div>
       <h3 class="section-title">How every deal can be checked</h3>
       ${s.table.settings.revealPolicy === 'hidden' ? `<ol class="fair-steps">
         <li>Before each hand the server shuffles a deck from a secret seed and seals every card on its own with a secret salt. The seal above is the SHA-256 fingerprint of all 52 card seals and a secret key. Changing any card later would change the seal.</li>

@@ -260,6 +260,9 @@ dialog {
   box-shadow: 0 30px 90px rgba(0, 0, 0, .6);
 }
 dialog.wide { width: min(940px, calc(100vw - 24px)); }
+/* Stats has a column for every number: as wide as the window allows, so on a computer nothing is cut
+   off at the right (where the table still does not fit, it scrolls sideways) */
+dialog.stats-dlg { width: min(1300px, calc(100vw - 24px)); }
 dialog.narrow { width: min(420px, calc(100vw - 24px)); }
 dialog::backdrop { background: rgb(0 0 0 / .45); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 dialog[open] { display: flex; flex-direction: column; }
