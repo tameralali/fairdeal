@@ -44,6 +44,13 @@ export function gameSeg(games, cur) {
   return `<div class="seg" data-game role="group" aria-label="Game">${opts.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
 }
 
+// A heading that may go onto two lines where the table is short of room, but only between its parts:
+// Fold to / 3-bet, never 3- / bet.
+const headHTML = (label) => {
+  const m = /^(Fold to) (.+)$/.exec(label);
+  return m ? `<span class="nw">${esc(m[1])}</span> <span class="nw">${esc(m[2])}</span>` : `<span class="nw">${esc(label)}</span>`;
+};
+
 // fmt formats money; rows open a player sheet when the page listens for data-player-sheet.
 export function statsTable(st, { me, fmt, rowAttr = 'data-player-sheet' }) {
   if (!st.players.length) return '<p class="muted">No hands played yet.</p>';
@@ -51,7 +58,7 @@ export function statsTable(st, { me, fmt, rowAttr = 'data-player-sheet' }) {
   return `<div class="stats-scroll"><table class="data stats-table">
     <thead>
       <tr class="grp"><th></th><th></th>${groups.map((g) => `<th colspan="${STATS.filter((s) => s.group === g).length}">${esc(g)}</th>`).join('')}<th colspan="2">Results</th></tr>
-      <tr><th class="who">Player</th><th class="n">Hands</th>${STATS.map((s) => `<th class="n" title="${esc(`${s.name}. ${s.help}`)}">${esc(s.label)}</th>`).join('')}<th class="n">Net</th><th class="n">bb/100</th></tr>
+      <tr><th class="who">Player</th><th class="n">Hands</th>${STATS.map((s) => `<th class="n" title="${esc(`${s.name}. ${s.help}`)}">${headHTML(s.label)}</th>`).join('')}<th class="n">Net</th><th class="n">bb/100</th></tr>
     </thead>
     <tbody>${st.players.map((r) => `<tr class="${rowAttr ? 'hand-row ' : ''}${r.userId === me ? 'mine' : ''}" ${rowAttr ? `${rowAttr}="${esc(r.userId)}" tabindex="0"` : ''}>
       <td class="who">${esc(r.name)}</td><td class="n">${r.hands}</td>

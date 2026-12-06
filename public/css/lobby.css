@@ -337,6 +337,9 @@
 
 /* ---------- a game's summary page ---------- */
 .game-page { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+/* the stats have a column for every number: their panel reaches out past the page's column, as far as
+   the window allows, so on a computer none is cut off at the right */
+.game-page > .gp-stats { width: min(1120px, calc(100vw - 32px)); align-self: center; }
 .gp-nav { display: flex; justify-content: space-between; gap: 8px; }
 .gp-hero h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); line-height: 1.1; }
 .gp-meta { margin: .5rem 0 0; color: var(--muted); }

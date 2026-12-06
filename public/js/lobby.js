@@ -12,6 +12,9 @@ import { statsTable, glossaryHTML, gameSeg } from './stats-view.js';
 import { fmtMoney } from '/shared/money.js';
 import { GAME_TYPES } from '/shared/cards.js';
 
+// a list shown 50 at a time: "Show 18 more", or "Show 50 more (72 left)"
+const moreText = (left) => `Show ${Math.min(50, left)} more${left > 50 ? ` (${left} left)` : ''}`;
+
 const main = $('#main');
 const head = $('#head');
 let me = null;
@@ -355,7 +358,7 @@ async function clubHome(id) {
         <div class="li-top"><b>${esc(t.name)}</b><span>${t.type === 'credit_limit' ? '' : signed(t.amount)}</span></div>
         <div class="li-sub"><span>${esc(txLine(t, F))}</span><span class="nowrap">${when(t.at)}</span></div>
       </li>`).join('')}</ul>
-      ${txs.length > shown.length ? `<div class="more"><button class="btn small ghost" data-more>Show ${Math.min(50, txs.length - shown.length)} more of ${txs.length - shown.length}</button></div>` : ''}` : '<p class="muted">No entries yet. Money added, buy-ins, cash-outs and settlements show up here.</p>'}`;
+      ${txs.length > shown.length ? `<div class="more"><button class="btn small ghost" data-more>${moreText(txs.length - shown.length)}</button></div>` : ''}` : '<p class="muted">No entries yet. Money added, buy-ins, cash-outs and settlements show up here.</p>'}`;
 
   main.innerHTML = `
     <section class="club-band">
@@ -959,7 +962,7 @@ async function gamePage(id) {
         ${byPot.length > SHOW ? `<button type="button" class="btn small" data-bh-all>Show all ${byPot.length} hands</button>` : ''}` : '<p class="muted">No hands were played.</p>'}
     </section>
 
-    ${st && st.players && st.players.length ? `<section class="panel"><div class="sec-head"><h2>Stats</h2><span class="muted">${st.hands} hand${st.hands === 1 ? '' : 's'} in this game</span></div>
+    ${st && st.players && st.players.length ? `<section class="panel gp-stats"><div class="sec-head"><h2>Stats</h2><span class="muted">${st.hands} hand${st.hands === 1 ? '' : 's'} in this game</span></div>
       ${statsTable(st, { me: me.user.id, fmt: (a) => fmtChips(a, 2), rowAttr: null })}
       ${glossaryHTML()}</section>` : ''}
   </article>`;
@@ -1097,7 +1100,7 @@ function drawHands(box, id) {
       </div>
     </div>
     ${L.length ? `<ul class="hd-list">${shown.map(row).join('')}</ul>
-    ${L.length > shown.length ? `<div class="more"><button class="btn small ghost" data-hmore>Show ${Math.min(50, L.length - shown.length)} more of ${L.length - shown.length}</button></div>` : ''}`
+    ${L.length > shown.length ? `<div class="more"><button class="btn small ghost" data-hmore>${moreText(L.length - shown.length)}</button></div>` : ''}`
     : '<p class="muted">No hands match.</p>'}`;
   // Open in new tab carries the choices over, as the replayer's own does
   const q = new URLSearchParams({ who: h.who || 'all' });

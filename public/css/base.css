@@ -297,6 +297,10 @@ dialog[open] { display: flex; flex-direction: column; }
 .stats-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -.2rem; padding: 0 .2rem; }
 .stats-table { font-size: 14.5px; }
 .stats-table th, .stats-table td { white-space: nowrap; padding: .45rem .5rem; }
+/* where the table would be wider than its room, the longer headings (Fold to 3-bet) go onto two lines
+   before anything is cut off at the right */
+.stats-table thead tr:not(.grp) th { white-space: normal; line-height: 1.2; vertical-align: bottom; }
+.stats-table th .nw { white-space: nowrap; }
 .stats-table td.n { font-size: 15.5px; }
 .stats-table tr.grp th { border-bottom: 0; padding-bottom: 0; color: var(--faint); font-size: 12.5px; font-weight: 600; text-align: center; }
 .stats-table tr.grp th:not(:empty) { border-bottom: 1px solid var(--line-soft); }
