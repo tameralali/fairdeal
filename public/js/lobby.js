@@ -2,7 +2,7 @@
 // for admins). Also the invite, owner setup and password reset pages, and the admin page where people
 // are invited and managed.
 import { api, ensureIdentity, fmtChips, parseChips, toInput, BRAND_HEX } from './api.js';
-import { esc, $, dialog, toast, confirmDialog, copyText, timeAgo, avatarHTML } from './ui.js';
+import { esc, $, dialog, toast, confirmDialog, copyText, timeAgo, avatarHTML, dayText } from './ui.js';
 import { sealSVG } from './seal.js';
 import { wordmarkHTML } from './brand.js';
 import { cardHTML, backHTML, applyPrefs } from './cards.js';
@@ -545,7 +545,7 @@ async function clubHome(id) {
           <div class="seg" data-role role="group" aria-label="Role for ${esc(m.name)}"><button type="button" data-v="member" class="${m.role === 'manager' ? '' : 'on'}">Member</button><button type="button" data-v="admin" class="${m.role === 'manager' ? 'on' : ''}">Admin</button></div>
           <p class="hint">Members join and leave games with their balance and credit. Admins can also add to or take from balances, set credit limits, settle up, start and end games, approve people and send invites. Only you can change roles.</p>
         </div>` : ''}
-        ${me.user.role === 'owner' && m.role !== 'owner' ? (m.joinedAt ? `<p class="muted">Joined ${new Date(m.joinedAt).toLocaleDateString()}</p>` : '') : `<p class="muted">${m.role === 'owner' ? 'Owner' : m.role === 'manager' ? 'Admin' : 'Member'}${m.joinedAt ? `, joined ${new Date(m.joinedAt).toLocaleDateString()}` : ''}</p>`}
+        ${me.user.role === 'owner' && m.role !== 'owner' ? (m.joinedAt ? `<p class="muted">Joined ${dayText(m.joinedAt)}</p>` : '') : `<p class="muted">${m.role === 'owner' ? 'Owner' : m.role === 'manager' ? 'Admin' : 'Member'}${m.joinedAt ? `, joined ${dayText(m.joinedAt)}` : ''}</p>`}
         ${c.isManager ? `<div class="sheet-actions">
           <button class="btn" data-a="chips">Add to or take from balance</button>
           <button class="btn" data-a="credit">Credit limit</button>
@@ -1145,7 +1145,7 @@ async function loadResults(id, c) {
   if (count) count.textContent = `${r.games} game${r.games === 1 ? '' : 's'}, ${r.hands} hand${r.hands === 1 ? '' : 's'}, ${periodLabel()}`;
   const F = (a) => fmtChips(a, c.settings.decimals);
   const signed = (n) => (n === null || n === undefined ? '<span class="faint">-</span>' : `<span class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n > 0 ? '+' : ''}${F(n)}</span>`);
-  const game = (g) => (g ? `<button type="button" class="linkish" data-result-game="${esc(g.tableId)}" title="${esc(g.name)}${g.at ? `, ${new Date(g.at).toLocaleDateString()}` : ''}">${signed(g.net)}<small> ${esc(g.name)}</small></button>` : '<span class="faint">-</span>');
+  const game = (g) => (g ? `<button type="button" class="linkish" data-result-game="${esc(g.tableId)}" title="${esc(g.name)}${g.at ? `, ${dayText(g.at)}` : ''}">${signed(g.net)}<small> ${esc(g.name)}</small></button>` : '<span class="faint">-</span>');
   if (!r.players.length) { body.innerHTML = `<p class="muted">No hands ${ui.period === 'all' ? 'yet' : 'in this period'}.</p>`; return; }
   let rank = 0;
   body.innerHTML = `<div class="scroll-x"><table class="data results">
@@ -1456,7 +1456,7 @@ async function adminPage() {
       <div class="sec-head"><h2>Accounts</h2>${owner ? '<span class="muted">Open someone to make them an admin, reset their password or turn their access off.</span>' : '<span class="muted">Admins invite people and send members password reset links.</span>'}</div>
       <div class="scroll-x"><table class="data people"><thead><tr><th>Name</th><th class="hide-sm">Email</th><th>Role</th><th class="hide-sm">Joined</th><th class="hide-sm">Last seen</th><th><span class="sr">Actions</span></th></tr></thead><tbody>
       ${data.users.map((u) => `<tr class="${u.disabled ? 'is-off' : ''}"><td><b>${esc(u.name)}</b> <span class="faint">@${esc(u.username)}</span>${u.id === me.user.id ? ' <span class="faint">(you)</span>' : ''}</td>
-        <td class="hide-sm muted">${esc(u.email || '')}</td><td>${role(u)}</td><td class="hide-sm muted">${u.createdAt ? new Date(u.createdAt).toLocaleDateString() : ''}</td><td class="hide-sm muted">${ago(u.lastSeenAt)}</td>
+        <td class="hide-sm muted">${esc(u.email || '')}</td><td>${role(u)}</td><td class="hide-sm muted">${u.createdAt ? dayText(u.createdAt) : ''}</td><td class="hide-sm muted">${ago(u.lastSeenAt)}</td>
         <td class="n"><button class="btn tiny" data-person="${esc(u.id)}">Open</button></td></tr>`).join('')}
       </tbody></table></div>
     </section>

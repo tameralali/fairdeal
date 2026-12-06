@@ -78,12 +78,15 @@ export function avatarHTML(name, cls = '') {
   return `<span class="av ${cls}" style="--av:${avatarColor(name)}" aria-hidden="true">${esc(first.toUpperCase())}</span>`;
 }
 
+// a day as the app writes it everywhere: Dec 6, 2026 (not 12/6/2026 or 06/12/2026, by the browser's region)
+export const dayText = (ts) => new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+
 export function timeAgo(ts) {
   const s = Math.round((Date.now() - ts) / 1000);
   if (s < 60) return 'just now';
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return new Date(ts).toLocaleDateString();
+  return dayText(ts);
 }
 
 export function clock(ms) {
