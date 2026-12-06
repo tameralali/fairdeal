@@ -161,6 +161,9 @@ function onState(s) {
   (app.queue ||= []).push(s);
   pump();
 }
+// a background tab's timers are slowed (to once a minute after a while): coming back to it draws what
+// is waiting at once
+document.addEventListener('visibilitychange', () => { if (!document.hidden && app.queue?.length) pump(); });
 
 function pump() {
   clearTimeout(app.pumpTimer);
