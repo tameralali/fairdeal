@@ -362,6 +362,11 @@ function render() {
   renderPauseVote(s);
   document.title = `${s.hand?.legal ? 'Your turn | ' : ''}${s.table.name}`;
   document.body.classList.toggle('my-turn', !!(s.hand && (s.hand.legal || (s.hand.rit && s.hand.rit.canChoose && s.hand.rit.myChoice === null))));
+  // the controls round the table are drawn after it (the buttons, your own bar, the pause vote): what
+  // keeps clear of them places itself again now they are there
+  fitTags();
+  fitBets();
+  fitBubbles();
   S.hudRefresh();
 }
 app.render = render;
@@ -1253,6 +1258,11 @@ function fitBoard() {
 }
 
 const rectOf = (el) => el.getBoundingClientRect();
+// the controls round the table, which nothing on it should reach: on a computer the bar down the left,
+// the chat and the voice box, the game's corner; everywhere the buttons, your turn, your own bar and
+// the pause vote (beside the table on a phone on its side)
+const controlRects = () => [...document.querySelectorAll('body.pn .pn-side, body.pn .pn-brand, body.pn .pn-info .pn-game > *, body.pn .pn-info .pn-tool, body.pn .pn-box, body.pn .pn-log, body.pn .pn-name, body.pn .pn-voice, #actions .act, #actions .turn-row > *, #actions .rit-box, #actions .show-panel, #mybar > *, #pvote')]
+  .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
 const shows = (r) => r.width > 1 && r.height > 1;
 const meets = (a, c, k = 1) => a.left < c.right - k && c.left < a.right - k && a.top < c.bottom - k && c.top < a.bottom - k;
 // every seat's box, cards and the labels on them
@@ -1424,8 +1434,7 @@ function fitBubbles() {
   const bets = [...els.chips.querySelectorAll('.bet')].map(rectOf).filter(shows);
   const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .pot .total, .replay-btn, .results > div, .rit-note, .rtag')].map(rectOf).filter(shows);
   const top = els.top ? [...els.top.querySelectorAll(':scope > *, :scope > * > *')].map(rectOf).filter(shows) : [];
-  // and the controls round the table: the side bar, the chat, the buttons and your own bar
-  const chrome = [...document.querySelectorAll('body.pn .pn-side, body.pn .pn-brand, body.pn .pn-info .pn-game > *, body.pn .pn-info .pn-tool, body.pn .pn-box, body.pn .pn-log, body.pn .pn-name, body.pn .pn-voice, #actions .act, #actions .turn-row > *, #mybar > *, #pvote')].map(rectOf).filter(shows);
+  const chrome = controlRects();
   const W = window.innerWidth, H = window.innerHeight;
   const placed = [];
   for (const b of bubbles) {
@@ -1561,16 +1570,18 @@ function fitTags() {
   // the bar along the top: on a computer its parts sit on their own (the bar itself takes no room),
   // so each part counts, the game and blinds, the tags under them and the buttons
   const top = els.top ? [...els.top.querySelectorAll(':scope > *, :scope > * > *')].map((el) => el.getBoundingClientRect()).filter((q) => q.width && q.height) : [];
+  const chrome = controlRects();
   const cost = (tag, own) => {
     const r = tag.getBoundingClientRect();
     let n = 0;
     seats.forEach((x, i) => {
-      if (x === own) { for (const q of rectsOf(x, '.made, .eq, .dbtn')) if (hit(r, q)) n++; return; }
+      // its own name and stack too, which a short box (a phone on its side) can leave right at its edge
+      if (x === own) { for (const q of rectsOf(x, '.made, .eq, .dbtn, .nm, .st')) if (hit(r, q)) n++; return; }
       for (const q of parts[i]) if (hit(r, q)) n++;
       const t = x.querySelector('.plate > .tag');
       if (t && hit(r, t.getBoundingClientRect())) n++;
     });
-    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth || top.some((q) => hit(r, q))) n += 2;
+    if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth || top.some((q) => hit(r, q)) || chrome.some((q) => hit(r, q))) n += 2;
     return n;
   };
   // outside first, then inside, each also slid along the edge of the box either way: the first place
@@ -2161,7 +2172,7 @@ function renderActions(s) {
       const dim = by.size > 0 && k > 1 && !names.length && mine !== k;
       return `<button class="act ${k === 1 ? 'call' : 'raise'}${mine === k ? ' on' : ''}${names.length ? ' theirs' : ''}${dim ? ' dim' : ''}" data-run="${k}" aria-pressed="${mine === k}"${names.length ? ` aria-label="${esc(cap(TIMES[k]))}, picked by ${esc(names.join(' and '))}"` : ''}><span>${cap(TIMES[k])}</span>${names.length ? `<small class="who">${esc(names.join(', '))}</small>` : ''}</button>`;
     }).join('');
-    const box = `<div class="rit-box${seated ? ' over' : ''}" role="group" aria-label="Pick how many times to run it"><p>Run it how many times? <span data-ritclock>${ritLeft(h)}</span><small class="rit-why">It runs more than once only if everyone picks the same number. Picking once settles it, and so does time running out before you agree.</small>${notes.length ? `<small class="rit-picks">${esc(notes.join(' '))}</small>` : ''}</p>${buttons}</div>`;
+    const box = `<div class="rit-box${seated ? ' over' : ''}" role="group" aria-label="Pick how many times to run it"><p>Run it how many times? <span data-ritclock>${ritLeft(h)}</span><small class="rit-why">It runs more than once only if everyone picks the same number. Picking once settles it, and so does time running out before you agree.</small>${notes.length ? `<small class="rit-picks">${esc(notes.join(' '))}</small>` : ''}</p><div class="rit-runs">${buttons}</div></div>`;
     // the vote sits over the bar's usual places, which keep their room underneath it
     els.actions.innerHTML = seated ? `${turnRow(s, false)}<div class="act-row slots ghost" aria-hidden="true">${idleRow()}</div>${box}` : box;
     if (seated) document.body.classList.add('rit-open');
@@ -2283,6 +2294,7 @@ function openRaise() {
   if (!L || !L.canRaise) return;
   if (L.minTo >= L.maxTo) return act('raise');
   app.raiseOpen = true;
+  app.raiseAt = Date.now();
   app.actionKey = null;
   renderActions(app.state);
 }
@@ -2633,6 +2645,10 @@ function bindEvents() {
     const sl = e.target.closest('.act-row.slots > .act');
     if (sl && els.actions.contains(sl) && slotJustChanged(sl)) return;
     const a = e.target.closest('[data-act]');
+    // the panel's Raise, where on a phone it opens over the buttons: a second tap of a double tap on
+    // RAISE would land on it, so for half a second after the panel opens it takes no tap (Enter still
+    // raises at once)
+    if (a && a.closest('.raise-panel') && Date.now() - (app.raiseAt || 0) < SLOT_GUARD_MS) return;
     if (a && els.actions.contains(a)) return a.dataset.act === 'open-raise' ? openRaise() : act(a.dataset.act);
     if (e.target.closest('[data-raise-back]')) return closeRaise();
     const xt = e.target.closest('[data-extra]');

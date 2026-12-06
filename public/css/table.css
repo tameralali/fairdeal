@@ -208,6 +208,7 @@ html, body { overflow: hidden; }
 }
 .rit-box p { margin: 0; font-weight: 600; }
 .rit-box p small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.rit-box .rit-runs { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .rit-box .act { min-width: 92px; height: 50px; padding: 0 14px; font-size: 16px; border-radius: 14px; }
 .rit-box .act.call { --ac: var(--fill-hi); }
 .rit-box p { flex: 1 1 14rem; max-width: 34rem; }
@@ -377,7 +378,8 @@ html, body { overflow: hidden; }
   .rit-box { flex-direction: column; align-items: stretch; }
   /* in the column the words take their own height (not a row's width) and the buttons keep theirs */
   .rit-box p { flex: none; max-width: none; }
-  .rit-box > .act { flex: none; }
+  .rit-box .rit-runs { flex-direction: column; }
+  .rit-box .rit-runs > .act { flex: none; }
   /* showing your cards fits the column, however many cards */
   .show-panel, .show-panel.n4, .show-panel.n5 { width: auto; padding: 8px; gap: 8px; border-radius: 16px; }
   .show-panel .sp-all { height: 46px; font-size: 16px; }
@@ -497,18 +499,29 @@ button.tb-clock:hover { border-color: var(--line); }
   body.bar-fixed .actionbar > .turn-row { pointer-events: none; }
   body.bar-fixed .actionbar > .turn-row > * { pointer-events: auto; }
   body.bar-fixed .actionbar > .act-row { grid-area: 2 / 1; }
-  body.bar-fixed .actionbar > .rit-box { grid-area: 1 / 1 / 3 / 2; position: static; width: auto; max-width: none; box-shadow: none; }
+  /* The bar keeps one height whatever it shows, so neither the buttons nor the table above ever move:
+     the run-it vote lies over both its rows (its words, then the numbers side by side), and the panel
+     to show your cards takes the buttons' row at their height */
+  body.bar-fixed .actionbar > .rit-box {
+    position: absolute; inset: 0; z-index: 5; width: auto; max-width: none; box-shadow: none; border-radius: 0;
+    flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: flex-end; gap: 6px; padding: 8px 8px 10px; overflow: hidden;
+  }
+  body.bar-fixed .rit-box p { flex: none; max-width: none; font-size: 14.5px; line-height: 1.25; }
+  body.bar-fixed .rit-box .rit-picks { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.bar-fixed .rit-box .rit-runs { flex-wrap: nowrap; gap: 6px; }
+  body.bar-fixed .rit-box .act { flex: 1; min-width: 0; height: 50px; padding: 0 4px; font-size: 15px; }
   /* showing your cards takes only the actions' row, in one line, so I'm back, Straddle, Call 30 and the
      rest stay in reach above it */
   body.bar-fixed .actionbar > .show-panel {
     grid-area: 2 / 1; position: static; display: flex; gap: 6px; width: auto; max-width: none; padding: 0;
     background: none; border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
   }
-  body.bar-fixed .show-panel .sp-all { flex: none; height: 52px; padding: 0 14px; font-size: 15.5px; border-radius: 13px; }
-  body.bar-fixed .show-panel.with-back { flex-wrap: wrap; }
-  body.bar-fixed .show-panel .act.back-big.sp-back { flex: 1 1 100%; height: 54px; font-size: 19px; border-radius: 13px; }
+  body.bar-fixed .show-panel .sp-all { flex: none; height: 50px; padding: 0 14px; font-size: 15.5px; border-radius: 13px; }
+  /* with I'm back over it, both rows of the bar, lying over them */
+  body.bar-fixed .actionbar > .show-panel.with-back { position: absolute; inset: 0; z-index: 5; flex-wrap: wrap; align-content: flex-end; padding: 8px 8px 10px; background: var(--room-2); }
+  body.bar-fixed .show-panel .act.back-big.sp-back { flex: 1 1 100%; height: 50px; font-size: 19px; border-radius: 13px; }
   body.bar-fixed .show-panel .sp-x { display: none; }
-  body.bar-fixed .show-panel .sp-row { flex: 1; min-width: 0; height: 52px; gap: 6px; }
+  body.bar-fixed .show-panel .sp-row { flex: 1; min-width: 0; height: 50px; gap: 6px; }
   body.bar-fixed .show-panel .sp-one { min-width: 0; font-size: 20px; border-radius: 11px; }
   body.bar-fixed .show-panel .sp-one .sp-su { width: 17px; height: 17px; }
   body.bar-fixed .show-panel kbd { display: none; }
@@ -636,6 +649,10 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
      short laptop keeps their room so the table does not shift, but here they are in the column beside
      it, and the turn needs the room */
   body.bar-fixed.my-turn:not(.pn) .mybar, body.bar-fixed.rit-open:not(.pn) .mybar { display: none; }
+  /* the buttons at the foot of the column, whatever comes and goes above them (your own buttons, your
+     turn, the run-it vote, showing your cards), so they never move */
+  .bottom > .actionbar { order: -1; }
+  .actionbar > .act-row { order: 9; }
   /* the raise panel, tighter, so it fits the column under your turn's clock */
   .raise-panel { gap: 8px 6px; padding: 10px; border-radius: 16px; }
   .rp-amt input { width: 100%; height: 44px; font-size: 21px; }
