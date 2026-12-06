@@ -251,6 +251,9 @@ function showdownFirst(prev, s) {
   if (!turned) return null;
   const view = structuredClone(s);
   Object.assign(view.hand, { phase: 'pending', results: null, actorSeat: null, legal: null, turn: null });
+  // the stacks as they were: the winner's goes up when the pot gets to them
+  for (const p of view.hand.players) { const b = before.get(p.seat); if (b) p.stack = b.stack; }
+  for (const info of view.seats) { const b = info && was.players.find((x) => x.id === info.userId); if (b) info.stack = b.stack; }
   return view;
 }
 
@@ -265,7 +268,8 @@ function show(s, prev) {
   app.dec = s.table.decimals;
   const L = s.hand?.legal;
   const turnKey = L ? `${s.hand.number}|${s.hand.street}|${L.currentBet}|${L.toCall}` : null;
-  if (turnKey && turnKey !== app.turnKey && prefs.sound) playSound('turn');
+  // your turn's call comes just after the sound of the action that brought it, not on top of it
+  if (turnKey && turnKey !== app.turnKey && prefs.sound) playSound('turn', acted(prev, s, true) ? 0.3 : 0);
   app.turnKey = turnKey;
   const h = s.hand;
   if (prev && h?.isBomb && h.phase !== 'done' && (!prev.hand || prev.hand.number !== h.number)) bombIntro(h.number);
