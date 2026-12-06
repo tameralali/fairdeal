@@ -3,8 +3,11 @@
 // Stepping past the end of a hand carries straight on into the next hand of the list, and so does Play.
 import { esc, dialog, toast } from './ui.js';
 import { api } from './api.js';
-import { cardHTML, backHTML, slotHTML, prefs } from './cards.js';
+import { cardHTML, backHTML, slotHTML, prefs, shortHandName } from './cards.js';
 import { app, emit, fmt, fmtC, gameShort, gameName } from './table-core.js';
+import { ASPECT, geometry, boardFit } from './felt-layout.js';
+import { GAME_TYPES } from '/shared/cards.js';
+import { bestHand } from '/shared/evaluator.js';
 import { buildReplay, canReplay } from '/shared/replay.js';
 import { fmtMoney } from '/shared/money.js';
 import { boardName } from './game-form.js';
@@ -63,7 +66,7 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
     session: session && sessions.has(session) ? session : 'all',
     game: game && r.hands.some((h) => h.gameType === game) ? game : 'all', who: null,
     names: r.names || null, seeAll: club ? !!r.seeAll : true, version: r.version || null,
-    cur: null, mode: view === 'details' ? 'details' : 'replay', rec: null, R: null, i: 0, playing: false, timer: null, cache: new Map(), loading: 0,
+    cur: null, mode: view === 'details' ? 'details' : 'replay', rec: null, R: null, i: 0, playing: false, timer: null, cache: new Map(), loading: 0, layout: 'wide',
   };
   const played = (id) => v.all.some((h) => h.nets[id] !== undefined);
   const names = () => {
@@ -235,10 +238,23 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
         <div><h3>Hand #${rec.handNumber}${pos >= 0 ? `<small>${pos + 1} of ${L.length}</small>` : ''}${checkBadge(rec.handNumber, L[pos]?.revealed ?? rec.revealed)}</h3><p>${esc(meta(rec))}</p></div>
         <div class="hh-views"><button type="button" class="btn small hh-list-btn" data-list>Hands</button><div class="seg" data-mode role="group" aria-label="View"><button type="button" data-v="replay" class="${v.mode === 'replay' ? 'on' : ''}">Replay</button><button type="button" data-v="details" class="${v.mode === 'details' ? 'on' : ''}" title="Details and the deck check">Details</button></div></div>
       </div>
-      <div class="hh-stage ${v.mode === 'details' ? 'det' : ''}">${v.mode === 'details' ? '<div class="hh-details"></div>' : v.R ? feltHTML(rec, v.R, v.R.steps[v.i], v.who || me) : '<p class="muted">This hand was played before hands were recorded action by action, so it cannot be replayed. Details has everything else.</p>'}</div>
+      <div class="hh-stage ${v.mode === 'details' ? 'det' : ''}">${v.mode === 'details' ? '<div class="hh-details"></div>' : v.R ? feltHTML(rec, v.R, v.R.steps[v.i], v.who || me, v.layout) : '<p class="muted">This hand was played before hands were recorded action by action, so it cannot be replayed. Details has everything else.</p>'}</div>
       ${v.mode === 'replay' && v.R ? `<div class="hh-step" aria-live="polite"><span class="num">${v.i + 1}/${v.R.steps.length}</span><span>${esc(v.R.steps[v.i].text)}</span></div>` : ''}
       ${controlsHTML()}`;
     if (v.mode === 'details') handDetailsInto(main.querySelector('.hh-details'), rec);
+    else placeFelt();
+  };
+  // the table drawn wide, or upright in a tall space (a phone), and its middle fitted to the seats
+  const placeFelt = () => {
+    const st = $('.hh-main .rp-stage');
+    if (!st || !v.R) return;
+    const r = st.getBoundingClientRect();
+    const want = feltLayout(r.width, r.height);
+    if (want !== v.layout) {
+      v.layout = want;
+      st.outerHTML = feltHTML(v.rec, v.R, v.R.steps[v.i], v.who || me, v.layout);
+    }
+    fitFelt($('.hh-main'));
   };
   const controlsHTML = () => {
     const R = v.R;
@@ -377,6 +393,10 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
   }
 
   dlg.setBody('<div class="hh"><aside class="hh-side"></aside><section class="hh-main" tabindex="-1" aria-label="Hand"></section></div>');
+  // the window or the panel changing size: the table goes on fitting its place
+  const sizer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => placeFelt()) : null;
+  if (sizer && $('.hh-main')) sizer.observe($('.hh-main'));
+  dlg.el.addEventListener('close', () => sizer?.disconnect());
   drawSide();
   const L = list();
   const want = start == null ? null : String(start);
@@ -391,48 +411,121 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
 // Called when the table's count of finished hands changes.
 export function historyRefresh() { if (current) current.refresh(); }
 
-// The table at one step: seats around the felt, the boards and the pot in the middle. bottomId is the
-// player drawn at the bottom (whose results the list shows), else the viewer.
-export function feltHTML(rec, R, step, bottomId = null) {
+// The table at one step, drawn as the game draws it (felt.css and the same layout): the seats around the
+// felt with their cards fanned over the box, each bet in front of its player, the dealer button on the
+// dealer's box, and the pot and the boards in the middle. bottomId is the player drawn at the bottom
+// (whose results the list shows), else the viewer. layout is 'wide' or, in a tall space, 'portrait'.
+const FOLD_MARK = '<span class="foldmark" aria-label="Folded"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg><span>Fold</span></span>';
+let feltBoxes = []; // the boxes and bets the board keeps clear of, for fitFelt
+export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
+  const portrait = layout === 'portrait';
   const ps = step.players;
   const n = ps.length;
   const at = (id) => ps.findIndex((p) => p.id === id);
   const rot = Math.max(0, bottomId && at(bottomId) >= 0 ? at(bottomId) : at(app.state?.me.userId));
+  const game = GAME_TYPES[rec.gameType] || {};
+  const holeN = rec.dealt?.holeCount || game.holeCount || 2;
+  const geo = geometry(n, portrait, holeN, null, 0, { wide: !portrait, aspect: portrait ? ASPECT.port : ASPECT.wide });
   const nb = R.boards.length;
   const bpr = R.bpr;
   const runs = R.runs;
+  const now = R.boards.map((b, i) => b.slice(0, step.cuts[i] || 0));
+  // what a hand makes, named as on the table: on the run being dealt, one name a board
+  const run = step.run ?? 0;
+  const made = (hole) => {
+    if (runs > 1 && step.final) return '';
+    const bs = Array.from({ length: bpr }, (_, k) => now[run * bpr + k] || []).filter((b) => b.length >= 3);
+    if (!bs.length) return '';
+    const list = bs.map((b) => { try { return bestHand(hole, b, !!game.omaha); } catch { return null; } }).filter(Boolean);
+    if (!list.length) return '';
+    return list.length === 1 ? shortHandName(list[0].score, false) : list.map((x) => shortHandName(x.score, true)).join(' / ');
+  };
+  feltBoxes = [];
   let seats = '';
+  let chips = '';
   ps.forEach((p, k) => {
-    const a = ((90 + ((k - rot + n) % n) * 360 / n) * Math.PI) / 180;
-    const x = 50 + 41 * Math.cos(a);
-    const y = 50 + 40 * Math.sin(a);
-    const bx = 50 + 25 * Math.cos(a);
-    const by = 50 + 23 * Math.sin(a);
-    const upper = Math.sin(a) < -0.3;
-    const cards = p.cards
-      ? p.cards.map((c) => (c ? cardHTML(c, step.final && p.folded ? 'dim' : '') : backHTML())).join('')
-      : Array.from({ length: rec.dealt.holeCount || 2 }, () => backHTML()).join('');
-    const cls = ['rp-seat', upper ? 'up' : 'down', step.actor === p.seat ? 'actor' : '', p.folded ? 'folded' : '', step.final && p.won ? 'winner' : ''].filter(Boolean).join(' ');
-    const tagCls = p.won && step.final ? 'win' : p.tag === 'All-in' ? 'allin' : (p.tag || '').toLowerCase();
-    seats += `<div class="${cls}" style="left:${x.toFixed(1)}%;top:${y.toFixed(1)}%">
-      ${p.folded && !(p.cards || []).some(Boolean) ? '' : `<div class="rp-cards n${(p.cards || []).length || rec.dealt.holeCount || 2}">${cards}</div>`}
-      <div class="rp-plate"><b>${esc(p.name)}${p.seat === rec.buttonSeat ? ' <span class="rp-btn" title="Dealer">D</span>' : ''}</b><span class="num">${fmt(p.stack)}</span>${p.tag ? `<em class="${esc(tagCls)}">${esc(p.tag)}</em>` : ''}</div>
+    const place = (k - rot + n) % n;
+    const g = geo[place];
+    feltBoxes.push(g.box, g.bet);
+    const me = place === 0;
+    const cards = p.cards || [];
+    const count = cards.length || holeN;
+    const known = cards.length > 0 && cards.every(Boolean);
+    const won = step.final && p.won > 0;
+    const cls = ['seat', g.upper ? 'upper' : 'lower', g.edge && 'edge', me && 'me', step.actor === p.seat && 'actor', p.folded && 'folded', won && 'winner'].filter(Boolean).join(' ');
+    // the cards: faces where the record shows them (yours, those shown, every card once the deck is
+    // open), backs where it does not; a fold whose cards nobody saw is the fold mark, as at the table
+    let fan = '';
+    if (p.folded && !cards.some(Boolean)) fan = FOLD_MARK;
+    else fan = `<div class="fan n${count}">${(cards.length ? cards : Array.from({ length: count }, () => null)).map((c, i) => (c ? cardHTML(c, p.folded ? 'dim' : '', `--i:${i}`) : backHTML('', `--i:${i}`))).join('')}</div>`;
+    const name = known && !p.folded ? made(cards) : '';
+    const label = name ? `<span class="made n${count}">${name.split(' / ').map((x) => `<span>${esc(x)}</span>`).join('<span class="sep"> / </span>')}</span>` : '';
+    const allIn = p.allIn && !p.folded && !step.final;
+    // the last action, as at the table; once the hand is over, only what each winner took
+    const tag = won ? `+${fmt(p.won)}` : step.final || allIn || (p.folded && !cards.some(Boolean)) ? '' : p.tag;
+    const tagCls = won ? 'win' : (tag || '').toLowerCase().replace(/[^a-z]/g, '');
+    seats += `<div class="${cls}" style="left:${g.x.toFixed(2)}%;top:${g.y.toFixed(2)}%">
+      <div class="plate">
+        ${fan}${label}
+        <div class="who"><div class="nm"><span>${esc(p.name)}</span></div><div class="st">${allIn ? 'All In' : fmt(p.stack)}</div></div>
+        ${p.seat === rec.buttonSeat ? '<span class="dbtn" title="Dealer" aria-label="Dealer button">D</span>' : ''}
+        ${tag ? `<div class="tag ${esc(tagCls)}">${esc(tag)}</div>` : ''}
+      </div>
     </div>`;
-    if (p.bet > 0) seats += `<div class="rp-bet" style="left:${bx.toFixed(1)}%;top:${by.toFixed(1)}%">${fmt(p.bet)}</div>`;
+    if (p.bet > 0) chips += `<div class="bet" style="left:${g.bx.toFixed(2)}%;top:${g.by.toFixed(2)}%">${fmt(p.bet)}</div>`;
   });
-  let boards = '';
-  const shownRuns = new Set(step.cuts.map((c, b) => (c > 0 ? Math.floor(b / bpr) : -1)).filter((r) => r >= 0));
-  for (let b = 0; b < nb; b++) {
-    const run = Math.floor(b / bpr);
-    if (run > 0 && !shownRuns.has(run)) continue;
-    const cut = step.cuts[b];
-    const cards = R.boards[b].map((c, j) => (j < cut ? cardHTML(c) : slotHTML())).join('') + Array.from({ length: Math.max(0, 5 - R.boards[b].length) }, () => slotHTML()).join('');
-    const label = boardName(b, bpr, nb);
-    boards += `<div class="rp-board">${label && (runs > 1 || bpr > 1) ? `<small>${esc(label)}</small>` : ''}<div>${cards}</div></div>`;
+  // the middle: the pot (with everything in above it while bets are out), the boards and the hand
+  const out = ps.reduce((t, p) => t + p.bet, 0);
+  const inPot = step.pot - out;
+  const above = step.final
+    ? '<div class="pot-spot"><div class="pot ghost" aria-hidden="true"><b>0</b></div></div>'
+    : inPot > 0
+      ? `<div class="pot">${out > 0 ? `<span class="total"><i>total</i> ${fmt(step.pot)}</span>` : ''}<b>${fmt(inPot)}</b></div>`
+      : `<div class="pot"><b><i>total</i> ${fmt(step.pot)}</b></div>`;
+  const shownRuns = [...new Set(step.cuts.map((c, b) => (c > 0 ? Math.floor(b / bpr) : -1)).filter((r) => r >= 0))];
+  const runsUp = Math.max(1, shownRuns.length);
+  const stacked = bpr > 1 && runs === 1;
+  const slots = (b) => Array.from({ length: 5 }, (_, j) => (j < (step.cuts[b] || 0) && R.boards[b][j] ? cardHTML(R.boards[b][j]) : slotHTML())).join('');
+  let grid = '';
+  let cols = 'auto';
+  if (stacked) {
+    for (let b = 0; b < bpr; b++) grid += `<span class="run">Board ${b + 1}</span><div class="board" aria-label="Board ${b + 1}">${slots(b)}</div>`;
+    cols = 'auto auto';
+  } else if (runs > 1 || bpr > 1) {
+    if (bpr > 1) grid += `${runs > 1 ? '<span></span>' : ''}${Array.from({ length: bpr }, (_, i) => `<span class="bhead">Board ${i + 1}</span>`).join('')}`;
+    for (const r of shownRuns.length ? shownRuns : [0]) {
+      if (runs > 1) grid += `<span class="run">Run ${r + 1}</span>`;
+      for (let side = 0; side < bpr; side++) { const b = r * bpr + side; grid += `<div class="board" aria-label="${esc(boardName(b, bpr, nb) || 'Board')}">${slots(b)}</div>`; }
+    }
+    cols = `${runs > 1 ? 'auto ' : ''}repeat(${bpr}, auto)`;
+  } else {
+    grid = `<div class="board" aria-label="Board">${slots(0)}</div>`;
   }
-  return `<div class="rp-felt" style="--felt:${esc(prefs.felt || app.state?.table.settings.feltColor || '#507a4e')}">
-    <div class="rp-oval"></div>
-    <div class="rp-center"><div class="rp-boards b${bpr} k${Math.min(4, shownRuns.size || 1)}">${boards}</div><div class="rp-pot num">Pot ${fmt(step.pot)}</div></div>
-    ${seats}
+  const bomb = rec.isBomb ? '<span class="bomb">Bomb pot</span>' : '';
+  const center = `${above}<div class="boards k${Math.min(runsUp, 4)} b${bpr}${stacked ? ' stacked' : ''}" style="grid-template-columns:${cols}">${grid}</div>
+    <div class="below"><div class="meta">${bomb}<span>${esc(gameShort(rec.gameType))} hand ${rec.handNumber}</span></div></div>`;
+  return `<div class="rp-stage" data-layout="${portrait ? 'portrait' : 'wide'}" style="--felt:${esc(prefs.felt || app.state?.table.settings.feltColor || '#507a4e')}">
+    <div class="table-area ${portrait ? 'portrait' : 'wide'}">
+      <div class="felt"></div>
+      <div class="center"${feltBk ? ` style="--bk:${feltBk.toFixed(3)}"` : ''}>${center}</div>
+      <div class="layer">${chips}</div>
+      <div class="layer">${seats}</div>
+    </div>
   </div>`;
 }
+
+// After a step is drawn: the middle as large as it can be with the board clear of every box and bet,
+// kept from one step to the next so the board stays one size through the hand.
+let feltBk = 0;
+export function fitFelt(root) {
+  const area = root && root.querySelector('.rp-stage .table-area');
+  const center = area && area.querySelector('.center');
+  if (!area || !center) return;
+  const was = feltBk || 1;
+  const t = boardFit({ area, center, boxes: feltBoxes, portrait: area.classList.contains('portrait'), bk: was });
+  if (Math.abs(t - was) > 0.012 || (t === 1 && feltBk && feltBk !== 1)) feltBk = t;
+  if (feltBk && feltBk < 1) center.style.setProperty('--bk', feltBk.toFixed(3));
+  else center.style.removeProperty('--bk');
+}
+// the layout for a space of this size: upright in a tall one, as on a phone
+export const feltLayout = (w, h) => (w && h && w / h < 0.95 ? 'portrait' : 'wide');

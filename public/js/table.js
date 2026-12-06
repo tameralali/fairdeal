@@ -13,6 +13,7 @@ import * as S from './table-stats.js';
 import * as H from './hand-history.js';
 import * as VC from './voice.js';
 import { boardName, stepLabel } from './game-form.js';
+import { ASPECT, geometry, boardFit } from './felt-layout.js';
 
 import { wordmarkHTML } from './brand.js';
 const TIMES = ['', 'once', 'twice', 'three times', 'four times'];
@@ -295,195 +296,6 @@ function onVerified(n, res) {
   appendLog([e]);
 }
 
-// ---------- layout ----------
-// Sizes in units of --u (a hundredth of the table's width, or a 64th when it stands upright): the
-// player boxes and how far a fanned hand reaches past the left edge of its box.
-const SIZES = {
-  land: { box: 22, me: 26, card: 5.8, myCard: 7.4, reach: 8.4, myReach: 10.6, perU: 1 },
-  // on a wide screen the boxes are narrower and the fans of four and five cards tighter, as on PokerNow,
-  // so seats beside the board leave it room
-  wide: { box: 20, me: 25, card: 5.8, myCard: 7.4, reach: 8.2, myReach: 10.6, perU: 1, step: { 2: 0.5, 4: 0.27, 5: 0.22 }, tilt: { 2: 6.5, 4: 16.5, 5: 18 } },
-  port: { box: 20, me: 24.5, card: 5.5, myCard: 8.2, reach: 7.5, myReach: 10.6, perU: 100 / 64 },
-};
-const STEP = { 2: 0.5, 4: 0.32, 5: 0.27 };
-
-// How far a fanned hand of n cards sticks out to the left of its box, in units, the tilt of the
-// outside card included.
-const TILT = { 2: 6.5, 4: 19.5, 5: 21 };
-const PIVOT = 1.5; // the cards turn about a point this many card heights below their top (transform-origin 50% 150%)
-function overhang(z, n, me) {
-  const w = me ? z.myCard : z.card;
-  const reach = me ? z.myReach : z.reach;
-  const tilt = w * 1.2 * PIVOT * Math.sin((((z.tilt || TILT)[n] || 7) * Math.PI) / 180);
-  return Math.max(0, w * (1 + (n - 1) * ((z.step || STEP)[n] || 0.4)) - reach + tilt);
-}
-
-// Where everything sits, in percent of the table area. Position 0 is the bottom middle (my seat when
-// I play) and the rest go round clockwise. The bottom seat gets a little more room for its bigger cards.
-// Bets sit on the line from a seat to the middle, just clear of that seat's box and cards and inside the
-// felt; the dealer button sits on the top right corner of the box.
-const ASPECT = { land: 1.72, wide: 1.95, port: 0.74, portMax: 0.8 };
-const FELT = { land: { cx: 50, cy: 48, rx: 35, ry: 32 }, wide: { cx: 50, cy: 47, rx: 35.7, ry: 34.8 }, port: { cx: 50, cy: 49, rx: 37, ry: 39 } };
-// Angles for seats with these weights around an ellipse with radii a and b, the first one at the
-// bottom, going clockwise, each taking a share of the edge in proportion to its weight. The edge
-// within band of the middle, up or down, hardly counts, so the seats pass over it.
-function spread(weights, a, b, band = 0) {
-  const N = 720;
-  const cum = new Float64Array(N + 1);
-  let px = a, py = 0;
-  for (let k = 1; k <= N; k++) {
-    const th = (k / N) * 2 * Math.PI;
-    const x = a * Math.cos(th), y = b * Math.sin(th);
-    cum[k] = cum[k - 1] + Math.hypot(x - px, y - py) * (Math.abs(y + py) / 2 < band ? 0.06 : 1);
-    px = x; py = y;
-  }
-  const total = cum[N];
-  const unit = total / weights.reduce((s, w) => s + w, 0);
-  const angleAt = (len) => {
-    len = ((len % total) + total) % total;
-    let lo = 0, hi = N;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] < len) lo = mid; else hi = mid; }
-    const f = (len - cum[lo]) / (cum[hi] - cum[lo] || 1);
-    return ((lo + f) / N) * 2 * Math.PI;
-  };
-  const bottom = cum[N / 4];
-  let at = bottom - (weights[0] * unit) / 2;
-  return weights.map((w) => { const mid = at + (w * unit) / 2; at += w * unit; return angleAt(mid); });
-}
-
-// extra: more room to keep around the board, in units (upright, for the list of runs under it)
-function geometry(n, portrait, holeN, shown = null, extra = 0) {
-  const wide = !portrait && !!app.wide;
-  const z = portrait ? SIZES.port : wide ? SIZES.wide : SIZES.land;
-  const P = portrait
-    ? { cx: 50, cy: 48.5, px: 40, py: 43, mine: 1.55, boxh: 7.2, myBoxh: 7.6, pill: [8.5, 3.4], aim: 10, dot: 3, board: 7.6 }
-    : wide ? { cx: 50, cy: 49.5, px: 42, py: 38.8, mine: 1.3, boxh: 7, myBoxh: 7.4, pill: [10, 3.1], aim: 14, dot: 2.6, board: 5.6 }
-      : { cx: 50, cy: 48, px: 42, py: 40, mine: 1.3, boxh: 6.4, myBoxh: 6.8, pill: [10, 3.1], aim: 14, dot: 2.6 };
-  const F = portrait ? FELT.port : wide ? FELT.wide : FELT.land;
-  // work in units: x in % of the width divided by ux, y in % of the height divided by uy
-  const ux = z.perU;
-  const uy = z.perU * (portrait ? app.aspect || ASPECT.port : wide ? ASPECT.wide : ASPECT.land);
-  // Seats are spaced evenly along the edge of the table measured in box sizes, not by angle: a box is
-  // much wider than it is tall, so seats along the top and bottom need more of the edge than seats at
-  // the sides. The bottom seat takes a little more again.
-  const weights = Array.from({ length: n }, (_, i) => (i === 0 ? P.mine : 1));
-  const tall = Math.max(P.boxh, z.card * 1.2 + 0.5);
-  // Upright, the board is nearly as wide as the table: seats at the sides keep above or below it. On a
-  // wide screen they do too, as on PokerNow, so no name or card reaches over the board.
-  const band = P.board ? (P.board + extra + P.boxh / 2) / tall : 0;
-  const C = { x: F.cx / ux, y: F.cy / uy };
-  // how far from the top or bottom a box has to be for a chat bubble to fit beyond it
-  const room = (4.6 + P.boxh / 2) * uy + 0.5;
-  const R = { x: (F.rx / ux) * 0.84, y: (F.ry / uy) * 0.84 };
-  // With many seats there is not room for them all above and below the board: then the band narrows,
-  // step by step, until no two boxes meet, and the board gets smaller instead (fitBoard).
-  const place = (bd) => clearBets(seatsAt(spread(weights, P.px / ux / z.box, P.py / uy / tall, bd)));
-  // two seats meet when one's box or cards reach over the other's
-  const hit = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
-  // (only seats that are drawn count: free seats are hidden while you are seated)
-  const seen = (i) => !shown || shown[i];
-  const meets = (list) => list.reduce((k, a, i) => k + (seen(i) ? list.filter((b, j) => j > i && seen(j) && (hit(a.box, b.plate) || hit(b.box, a.plate))).length : 0), 0);
-  // (upright the band always holds: the board is nearly as wide as the table there)
-  if (!band || portrait) return place(band);
-  // the widest band that brings no seats together that would not meet anyway
-  const base = meets(place(0));
-  for (const f of [1, 0.7, 0.45, 0.2]) {
-    const out = place(band * f);
-    if (meets(out) <= base) return out;
-  }
-  return place(0);
-
-  function seatsAt(angles) { return weights.map((wt, i) => {
-    const t = angles[i];
-    const c = Math.cos(t);
-    const sn = Math.sin(t);
-    const me = i === 0;
-    const bw = me ? z.me : z.box;
-    const over = overhang(z, holeN, me);
-    // keep the box, and the cards fanned to its left, on the table area
-    const half = (bw / 2) * ux;
-    // (the dealer button sits on the right edge of the box)
-    const x = Math.max(half + over * ux + 0.6, Math.min(100 - half - P.dot * ux * 0.6, P.cx + P.px * c));
-    const y = P.cy + P.py * sn;
-    const S = { x: x / ux, y: y / uy };
-    // the box with its cards: wider on the left, and the cards a little taller than the box
-    const card = (me ? z.myCard : z.card) * 1.2;
-    const box = { l: S.x - bw / 2 - over, r: S.x + bw / 2, t: S.y - Math.max(me ? P.myBoxh : P.boxh, card + 1.2) / 2, b: S.y + Math.max(me ? P.myBoxh : P.boxh, card + 0.4) / 2 };
-    // a hand's label hangs a little below the cards: a bet from a seat above the middle keeps clear of it
-    const reach = sn < 0 ? { ...box, b: box.b + 0.7 } : box;
-    // Where the bet goes: out of the box toward the middle, aimed above or below it so bets from the
-    // sides stay off the board (aimK), and far enough to be on the felt. across < 1 puts it more in front
-    // of its own player than toward the middle.
-    const ray = (aimK, across) => {
-      const off = (S.y < C.y - 0.5 ? -P.aim : S.y > C.y + 0.5 ? P.aim : 0) * aimK;
-      let d = { x: (C.x - S.x) * across, y: C.y + off - S.y };
-      const len = Math.hypot(d.x, d.y) || 1;
-      d = { x: d.x / len, y: d.y / len };
-      const exit = Math.min(
-        d.x > 1e-6 ? (reach.r - S.x) / d.x : d.x < -1e-6 ? (reach.l - S.x) / d.x : Infinity,
-        d.y > 1e-6 ? (reach.b - S.y) / d.y : d.y < -1e-6 ? (reach.t - S.y) / d.y : Infinity,
-      );
-      const along = Math.abs(d.x) * (P.pill[0] / 2) + Math.abs(d.y) * (P.pill[1] / 2);
-      let dist = exit + along + 0.6;
-      // and far enough in to be on the felt: where the ray enters the inner ellipse
-      const ox = (S.x - C.x) / R.x, oy = (S.y - C.y) / R.y, vx = d.x / R.x, vy = d.y / R.y;
-      const qa = vx * vx + vy * vy, qb = 2 * (ox * vx + oy * vy), qc = ox * ox + oy * oy - 1;
-      const disc = qb * qb - 4 * qa * qc;
-      if (qc > 0 && disc > 0) dist = Math.max(dist, (-qb - Math.sqrt(disc)) / (2 * qa));
-      return { S, d, len, dist: Math.min(dist, len * 0.8) };
-    };
-    // On a wide screen a seat along the top or the bottom has a second place to try, more in front of
-    // itself, for when the first lands on its own cards or on a neighbour (clearBets picks).
-    const rays = [ray(1, 1)];
-    if (wide) rays.push(ray(1 - Math.abs(sn), 1 - 0.6 * Math.abs(sn)));
-    const { d, dist } = rays[0];
-    const B = { x: S.x + d.x * dist, y: S.y + d.y * dist };
-    return {
-      x, y,
-      box, reach, rays,
-      // where this seat's bet sits, so the board keeps clear of it too
-      bet: { l: B.x - P.pill[0] / 2, r: B.x + P.pill[0] / 2, t: B.y - P.pill[1] / 2, b: B.y + P.pill[1] / 2 },
-      // close to the left edge a hand's label lines up with the cards instead of centring under them
-      edge: S.x - bw / 2 - over < 7,
-      bx: B.x * ux, by: B.y * uy,
-      upper: sn < -0.25,
-      // a chat bubble goes on the outside of the box when there is room for it there
-      bubbleIn: sn < -0.25 ? y < room : y > 100 - room,
-      plate: { l: S.x - bw / 2 - 0.4, r: S.x + bw / 2 + 0.4, t: S.y - (me ? P.myBoxh : P.boxh) / 2 - 0.3, b: S.y + (me ? P.myBoxh : P.boxh) / 2 + 0.3 },
-    };
-  }); }
-
-  // Each bet takes the first of its places that is clear of its own box, of every other player and of
-  // the bets already placed; failing that, it moves on toward the middle until it is clear of them.
-  function clearBets(list) {
-    const placed = [];
-    const pill = (ray, k) => {
-      const B = { x: ray.S.x + ray.d.x * k, y: ray.S.y + ray.d.y * k };
-      return { B, r: { l: B.x - P.pill[0] / 2, r: B.x + P.pill[0] / 2, t: B.y - P.pill[1] / 2, b: B.y + P.pill[1] / 2 } };
-    };
-    list.forEach((s, i) => {
-      if (!seen(i)) return;
-      const blocked = (r) => hit(r, s.reach) || hit(r, s.plate) || placed.some((q) => hit(r, q))
-        || list.some((o, j) => j !== i && seen(j) && (hit(r, o.reach) || hit(r, o.plate)));
-      let pick = null;
-      for (const ray of s.rays) { const at = pill(ray, ray.dist); if (!blocked(at.r)) { pick = at; break; } }
-      for (const ray of s.rays) {
-        if (pick) break;
-        let k = ray.dist;
-        let at = pill(ray, k);
-        while (k < ray.len * 0.8 && blocked(at.r)) { k += 0.4; at = pill(ray, k); }
-        if (!blocked(at.r)) pick = at;
-      }
-      if (!pick) pick = pill(s.rays[0], s.rays[0].dist);
-      s.bet = pick.r;
-      s.bx = pick.B.x * ux;
-      s.by = pick.B.y * uy;
-      placed.push(pick.r);
-    });
-    return list;
-  }
-}
-
 function resize() {
   const wide = wideChat();
   if (wide) return resizeWide();
@@ -536,7 +348,7 @@ function placeArea(W, H, portrait, wide, aspect) {
     app.wide = wide;
     app.aspect = aspect;
     render();
-  } else { fitBoard(); fitLabels(); fitTags(); fitBets(); }
+  } else { fitBoard(); fitLabels(); fitOdds(); fitDealer(); fitTags(); fitBets(); }
 }
 
 // ---------- render ----------
@@ -1137,7 +949,8 @@ function renderTable(s) {
   // hold'em to Omaha and back, not only through a hand.
   const games = [...(t.settings.format || []).map((f) => f.game), t.settings.bombPot && t.settings.bombPot.mode !== 'off' ? t.settings.bombPot.game : null];
   const layoutN = Math.max(holeN, ...games.map((g) => GAME_TYPES[g]?.holeCount || 2));
-  const geo = geometry(n, app.portrait, layoutN, shown, extra);
+  const unitPx = (els.area.clientWidth || 0) / (app.portrait ? 64 : 100);
+  const geo = geometry(n, app.portrait, layoutN, shown, extra, { wide: app.wide, aspect: app.aspect, unitPx });
   // Dealing goes one card at a time: one to each player, starting left of the button, then the next
   // round, each card coming from the middle of the table.
   const order = h ? h.players.map((p) => p.seat).sort((a, b) => a - b) : [];
@@ -1242,7 +1055,8 @@ function renderTable(s) {
       }
       const seeAll = p.hole && p.hole.length && p.hole.every(Boolean);
       // (not while a bomb pot goes off: the cards are not dealt yet)
-      if (!intro && seeAll && (!p.folded || p.shown) && (isMe ? prefs.handStrength || !live : true) && (isMe || !live || chances || p.shown)) {
+      // (your own hand keeps its name under your cards after you fold, as the board comes)
+      if (!intro && seeAll && (!p.folded || p.shown || isMe) && (isMe ? prefs.handStrength || !live : true) && (isMe || !live || chances || p.shown)) {
         // One label, over the bottom of the cards only: what the hand makes on the run being dealt (with
         // its number when it runs more than once). Once a hand run more than once is over, each runout
         // names its winner and their hand instead.
@@ -1316,6 +1130,8 @@ function renderTable(s) {
   els.center.innerHTML = centerHTML(s, R);
   fitBoard();
   fitLabels();
+  fitOdds();
+  fitDealer();
   fitTags();
   fitBets();
   animateOdds();
@@ -1406,33 +1222,7 @@ function clearOfInfo() {
 // layout (in units), not from the page, so cards still flying in from the middle do not count.
 function fitBoard() {
   const c = els.center;
-  const b = c && c.querySelector('.boards');
-  let t = 1;
-  // (upright the seats keep above and below the board instead, and a smaller board would be too small)
-  if (b && app.boxes && app.boxes.length && !app.portrait) {
-    const A = els.area.getBoundingClientRect();
-    const u = A.width / (app.portrait ? 64 : 100);
-    const B = b.getBoundingClientRect();
-    const K = c.getBoundingClientRect();
-    if (B.width && u) {
-      // Everything in the middle scales about the middle's own centre, which stays put; so take the
-      // board at full size relative to that centre, and find the largest scale that keeps it clear.
-      const bk = app.bk || 1;
-      const kx = (K.left + K.right) / 2, ky = (K.top + K.bottom) / 2;
-      const L0 = (B.left - kx) / bk, R0 = (B.right - kx) / bk, T0 = (B.top - ky) / bk, B0 = (B.bottom - ky) / bk;
-      const pad = 0.9 * u;
-      for (const r of app.boxes) {
-        const rl = r.l * u - pad + A.left - kx, rr = r.r * u + pad + A.left - kx;
-        const rt = r.t * u - pad + A.top - ky, rb = r.b * u + pad + A.top - ky;
-        if (rr <= L0 || rl >= R0 || rb <= T0 || rt >= B0) continue;
-        // how far the board can grow before it meets this box, across or up and down
-        const tx = rl >= 0 ? (R0 > 0 ? rl / R0 : 1) : rr <= 0 ? (L0 < 0 ? rr / L0 : 1) : 0;
-        const ty = rt >= 0 ? (B0 > 0 ? rt / B0 : 1) : rb <= 0 ? (T0 < 0 ? rb / T0 : 1) : 0;
-        t = Math.min(t, Math.max(tx, ty));
-      }
-    }
-  }
-  t = Math.max(0.6, Math.min(1, t));
+  const t = boardFit({ area: els.area, center: c, boxes: app.boxes, portrait: app.portrait, bk: app.bk || 1 });
   if (Math.abs(t - (app.bk || 1)) > 0.012 || (t === 1 && app.bk && app.bk !== 1)) {
     app.bk = t;
     if (t >= 1) c.style.removeProperty('--bk');
@@ -1454,7 +1244,7 @@ function fitLabels() {
   // Measured once: what stays put while the labels move (everyone's box and cards, each player's own
   // name and numbers) and where each label is. A way to place a label is then worked out from those
   // numbers; the page is measured again only for a label's shape on two lines.
-  const fixed = seats.map((x) => [...x.querySelectorAll('.plate, .fan')].map(rect).filter(real));
+  const fixed = seats.map((x) => [...x.querySelectorAll('.plate, .fan .card')].map(rect).filter(real));
   const who = seats.map((x) => { const w = x.querySelector('.who'); return w ? rect(w) : null; });
   const labels = seats.map((x) => x.querySelector('.plate > .made'));
   for (const m of labels) if (m) { m.classList.remove('two'); m.style.marginLeft = m.style.marginTop = ''; }
@@ -1507,7 +1297,7 @@ function fitTags() {
   if (!tags.length) return;
   const hit = (a, c) => a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1;
   const rectsOf = (x, sel) => [...x.querySelectorAll(sel)].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
-  const parts = seats.map((x) => rectsOf(x, '.plate, .fan, .made, .eq, .c30, .dbtn'));
+  const parts = seats.map((x) => rectsOf(x, '.plate, .fan .card, .made, .eq, .c30, .dbtn'));
   // the bar along the top: on a computer its parts sit on their own (the bar itself takes no room),
   // so each part counts, the game and blinds, the tags under them and the buttons
   const top = els.top ? [...els.top.querySelectorAll(':scope > *, :scope > * > *')].map((el) => el.getBoundingClientRect()).filter((q) => q.width && q.height) : [];
@@ -1523,14 +1313,99 @@ function fitTags() {
     if (r.top < 0 || r.bottom > window.innerHeight || top.some((q) => hit(r, q))) n += 2;
     return n;
   };
+  // outside first, then inside, each also slid along the edge of the box either way: the first place
+  // that covers nothing, or else the one that covers least
   for (const tag of tags) {
-    tag.classList.remove('in');
     const own = tag.closest('.seat');
-    const out = cost(tag, own);
-    if (!out) continue;
-    tag.classList.add('in');
-    if (cost(tag, own) >= out) tag.classList.remove('in');
+    const w = own.querySelector('.plate').getBoundingClientRect().width;
+    let best = null;
+    for (const inside of [false, true]) {
+      tag.classList.toggle('in', inside);
+      for (const f of [0, 0.28, -0.28, 0.5, -0.5]) {
+        tag.style.translate = f ? `${(f * w).toFixed(0)}px 0` : '';
+        const c = cost(tag, own);
+        if (!best || c < best.c) best = { c, inside, f };
+        if (!c) break;
+      }
+      if (!best.c) break;
+    }
+    tag.classList.toggle('in', best.inside);
+    tag.style.translate = best.f ? `${(best.f * w).toFixed(0)}px 0` : '';
   }
+}
+
+// Each player's odds sit over the top of their cards. Where that reaches over another player (seats
+// side by side or one above another, all in together) or the board, they move to the first clear place
+// round their own box: over its right end, beside it, under its right end, beside the cards.
+function fitOdds() {
+  const odds = [...els.seats.querySelectorAll('.plate > .eq')];
+  if (!odds.length) return;
+  const R = (el) => el.getBoundingClientRect();
+  const ok = (r) => r.width > 1 && r.height > 1;
+  const hit = (a, c) => a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1;
+  const seats = [...els.seats.querySelectorAll('.seat')];
+  const partsOf = (x) => [...x.querySelectorAll('.plate, .fan:not(.toss) .card, .made, .tag, .dbtn')].map(R).filter(ok);
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost)')].map(R).filter(ok);
+  const W = window.innerWidth, H = window.innerHeight;
+  for (const el of odds) { el.style.left = el.style.top = el.style.right = el.style.transform = ''; }
+  for (const el of odds) {
+    const own = el.closest('.seat');
+    const others = seats.filter((x) => x !== own).flatMap(partsOf);
+    const mine = [...own.querySelectorAll('.made, .tag, .dbtn')].map(R).filter(ok);
+    const placed = odds.filter((o) => o !== el).map(R).filter(ok);
+    const cost = () => {
+      const r = R(el);
+      let n = 0;
+      for (const q of others) if (hit(r, q)) n++;
+      for (const q of placed) if (hit(r, q)) n++;
+      for (const q of mine) if (hit(r, q)) n++;
+      for (const q of middle) if (hit(r, q)) n++;
+      if (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H) n += 2;
+      return n;
+    };
+    let best = { c: cost(), at: null };
+    if (!best.c) continue;
+    const P = R(own.querySelector('.plate'));
+    const e = R(el);
+    const cards = [...own.querySelectorAll('.fan:not(.toss) .card')].map(R).filter(ok);
+    const cl = cards.length ? Math.min(...cards.map((r) => r.left)) - P.left : 0;
+    const gap = 4;
+    for (const [x, y] of [
+      [P.width - e.width - gap * 2, -e.height - gap],
+      [P.width + gap, (P.height - e.height) / 2],
+      [P.width - e.width - gap * 2, P.height + gap],
+      [cl - e.width - gap, (P.height - e.height) / 2],
+      [P.width + gap, -e.height / 2],
+      [P.width + gap, P.height - e.height / 2],
+    ]) {
+      el.style.left = `${x.toFixed(0)}px`; el.style.top = `${y.toFixed(0)}px`; el.style.right = 'auto'; el.style.transform = 'none';
+      const c = cost();
+      if (c < best.c) best = { c, at: [x, y] };
+      if (!c) break;
+    }
+    if (best.at) { el.style.left = `${best.at[0].toFixed(0)}px`; el.style.top = `${best.at[1].toFixed(0)}px`; el.style.right = 'auto'; el.style.transform = 'none'; }
+    else { el.style.left = el.style.top = el.style.right = el.style.transform = ''; }
+  }
+}
+
+// The dealer button rides on the top right corner of the dealer's box; where that corner meets another
+// player's box, cards or labels, it moves to another corner of the box, the first that is clear.
+function fitDealer() {
+  const d = els.seats.querySelector('.plate > .dbtn');
+  if (!d) return;
+  const own = d.closest('.seat');
+  const hit = (a, c) => a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1;
+  const others = [...els.seats.querySelectorAll('.seat')].filter((x) => x !== own)
+    .flatMap((x) => [...x.querySelectorAll('.plate, .fan .card, .made, .eq, .tag')].map((el) => el.getBoundingClientRect()))
+    .filter((r) => r.width && r.height);
+  const mine = [...own.querySelectorAll('.made, .eq')].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .pot .total')].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+  for (const corner of ['', 'br', 'tl', 'bl']) {
+    d.dataset.corner = corner;
+    const r = d.getBoundingClientRect();
+    if (!others.some((q) => hit(r, q)) && !mine.some((q) => hit(r, q)) && !middle.some((q) => hit(r, q))) return;
+  }
+  d.dataset.corner = '';
 }
 
 // A bet never sits on anyone's box, cards or labels, on the pot or the board, or on another bet. The
@@ -1550,13 +1425,16 @@ function fitBets() {
   const hit = (a, c) => a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b;
   const keep = [];
   const add = (el) => { const r = el.getBoundingClientRect(); if (r.width && r.height) keep.push(grow(r)); };
-  els.seats.querySelectorAll('.plate, .fan, .made, .tag, .hud, .dbtn, .c30').forEach(add);
-  els.center.querySelectorAll('.pot:not(.ghost), .boards, .meta, .rit-note').forEach(add);
+  els.seats.querySelectorAll('.plate, .fan:not(.toss) .card, .foldmark, .awaymark, .waitmark, .made, .eq, .tag, .hud, .dbtn, .c30').forEach(add);
+  els.center.querySelectorAll('.pot:not(.ghost), .pot .total, .boards, .meta, .rit-note').forEach(add);
   const fx = (F.left + F.right) / 2, fy = (F.top + F.bottom) / 2, frx = F.width / 2, fry = F.height / 2;
   const onFelt = (q) => [[q.l, q.t], [q.r, q.t], [q.l, q.b], [q.r, q.b]].every(([x, y]) => ((x - fx) / frx) ** 2 + ((y - fy) / fry) ** 2 <= 1);
-  const rects = bets.map((b) => b.getBoundingClientRect());
+  // where each bet comes to rest: its place in the layer, not where a bet sliding out has got to
+  const C = els.chips.getBoundingClientRect();
+  const rest = (b) => { const w = b.offsetWidth, h = b.offsetHeight, x = C.left + b.offsetLeft - w / 2, y = C.top + b.offsetTop - h / 2; return { left: x, right: x + w, top: y, bottom: y + h, width: w, height: h }; };
+  const rects = bets.map(rest);
   const u = parseFloat(getComputedStyle(els.area).getPropertyValue('--au')) || A.width / 100;
-  const maxR = Math.max(64, u * 14);
+  const maxR = Math.max(96, u * 18);
   bets.forEach((b, i) => {
     const r = rects[i];
     const others = rects.filter((_, j) => j !== i).map(grow);
@@ -1581,7 +1459,7 @@ function fitBets() {
       if (best) {
         b.style.left = `${((cx + best.dx - A.left) / A.width) * 100}%`;
         b.style.top = `${((cy + best.dy - A.top) / A.height) * 100}%`;
-        rects[i] = b.getBoundingClientRect();
+        rects[i] = rest(b);
         return;
       }
     }
@@ -1902,8 +1780,11 @@ function raisePanel(L) {
   </div>`;
 }
 
-// A pre-click is for the betting round it was picked in, and is dropped once it no longer fits.
+// A pre-click is for the betting round it was picked in, and is dropped once it no longer fits. When the
+// turn comes it goes in after a short pause, so a row of pre-clicks plays out one after another the
+// table can follow rather than all at once; Call any goes in at once.
 const preKey = (h) => `${h.number}|${h.street}`;
+const PRE_PAUSE = [800, 1300]; // ms, a little different each time
 function firePre(h, L) {
   const pre = app.pre;
   app.pre = null;
@@ -1914,9 +1795,20 @@ function firePre(h, L) {
   else if (pre.kind === 'call') type = L.canCheck ? 'check' : L.toCall === pre.amount ? 'call' : null;
   else if (pre.kind === 'callany') type = L.canCheck ? 'check' : 'call';
   if (!type) return false;
-  soundMine(type, L);
-  app.myActAt = Date.now();
-  emit('action', { type }).then((ack) => { if (!ack.ok) { app.actionKey = null; render(); } });
+  const turn = `${h.number}|${h.street}|${L.currentBet}|${L.toCall}`;
+  const go = () => {
+    app.preTimer = null;
+    // still this turn, as it was when the pause began
+    const hh = app.state?.hand;
+    const LL = hh && hh.legal;
+    if (!LL || `${hh.number}|${hh.street}|${LL.currentBet}|${LL.toCall}` !== turn) return;
+    soundMine(type, LL);
+    app.myActAt = Date.now();
+    emit('action', { type }).then((ack) => { if (!ack.ok) { app.actionKey = null; render(); } });
+  };
+  clearTimeout(app.preTimer);
+  if (pre.kind === 'callany') go();
+  else app.preTimer = setTimeout(go, PRE_PAUSE[0] + Math.random() * (PRE_PAUSE[1] - PRE_PAUSE[0]));
   return true;
 }
 
