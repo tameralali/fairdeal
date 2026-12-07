@@ -1,7 +1,7 @@
 import { api, ensureIdentity } from './api.js';
 import { esc, $, $$, toast, clock, dialog } from './ui.js';
 import { cardHTML, backHTML, slotHTML, prefs, savePrefs, applyPrefs, suitText, shortHandName, rankLabel, SUIT } from './cards.js';
-import { equity } from '/shared/equity.js';
+import { equity, oddsKey } from '/shared/equity.js';
 import { playSound, unlockSound } from './sounds.js';
 import { sealSVG } from './seal.js';
 import { FairClient } from './fair-client.js';
@@ -772,6 +772,41 @@ function currentRun(h) {
   return { r, boards: boards.slice(r * bpr, r * bpr + bpr), others: boards.filter((_, i) => i < r * bpr || i >= r * bpr + bpr) };
 }
 
+// The odds are worked out off the page's main thread (odds-worker.js), so a card turning over never
+// waits for them: until the answer comes back (a few ms, a little more for hands all in before the
+// flop) the seat or the run keeps the numbers it had, and the table is drawn again with the answer.
+// Where the browser cannot run the worker they are worked out here, as they used to be.
+const ODDS = { cache: new Map(), asked: new Set(), last: new Map(), hand: null, worker: null, off: false, redraw: 0 };
+function chances(slot, h, hands, boards, omaha, out) {
+  if (ODDS.hand !== h.number) { ODDS.hand = h.number; ODDS.last.clear(); }
+  const key = oddsKey(hands, boards, omaha, out);
+  let v = ODDS.cache.get(key);
+  if (!v && !ODDS.off) askOdds(key, { key, hands, boards, omaha, out });
+  if (!v && ODDS.off) v = equity(hands, boards, omaha, out);
+  if (v) { ODDS.last.set(slot, v); return v; }
+  return ODDS.last.get(slot) || null;
+}
+function askOdds(key, job) {
+  if (ODDS.asked.has(key)) return;
+  try {
+    if (!ODDS.worker) {
+      const w = new Worker('/js/odds-worker.js', { type: 'module' });
+      w.onmessage = ({ data }) => {
+        ODDS.asked.delete(data.key);
+        for (const [k, v] of data.entries) ODDS.cache.set(k, v);
+        while (ODDS.cache.size > 400) ODDS.cache.delete(ODDS.cache.keys().next().value);
+        // drawn again with the answer, once a frame however many come back
+        if (data.entries.length && !ODDS.redraw) ODDS.redraw = requestAnimationFrame(() => { ODDS.redraw = 0; if (app.state) renderTable(app.state); });
+      };
+      // no worker after all (an old browser, a blocked script): the odds are worked out here
+      w.onerror = () => { ODDS.off = true; ODDS.worker = null; ODDS.asked.clear(); if (app.state) renderTable(app.state); };
+      ODDS.worker = w;
+    }
+    ODDS.asked.add(key);
+    ODDS.worker.postMessage(job);
+  } catch { ODDS.off = true; }
+}
+
 // Everyone left is all in with their cards face up and cards still to come: each one's chance of
 // winning this run, worked out here from the cards on the table (folded cards count as unknown).
 function allInChances(h) {
@@ -781,7 +816,7 @@ function allInChances(h) {
   const cur = currentRun(h);
   if (cur.boards.every((b) => b.length >= 5)) return null;
   const seen = [...cur.others.flat(), ...h.players.filter((p) => p.folded && p.hole).flatMap((p) => p.hole.filter(Boolean))];
-  try { return equity(live.map((p) => ({ seat: p.seat, hole: p.hole })), cur.boards, GAME_TYPES[h.gameType].omaha, seen); }
+  try { return chances(`seat|${cur.r}`, h, live.map((p) => ({ seat: p.seat, hole: p.hole })), cur.boards, GAME_TYPES[h.gameType].omaha, seen); }
   catch { return null; }
 }
 
@@ -853,7 +888,10 @@ function runsInfo(h, wins) {
     }
     if (faceUp && !betting && h.phase !== 'done') {
       const seen = [...boards.filter((_, i) => i !== r).flat(), ...foldedSeen];
-      try { return { done: false, odds: equity(live.map((p) => ({ seat: p.seat, hole: p.hole })), [b], omaha, seen) }; } catch { /* no odds */ }
+      try {
+        const odds = chances(`run|${r}`, h, live.map((p) => ({ seat: p.seat, hole: p.hole })), [b], omaha, seen);
+        if (odds) return { done: false, odds };
+      } catch { /* no odds */ }
     }
     return { done: false };
   });

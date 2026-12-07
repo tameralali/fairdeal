@@ -17,11 +17,17 @@ function hash(s) {
   return h >>> 0;
 }
 
+// The key an answer is kept under, the same here and in the page (table.js asks the worker for it).
+export const oddsKey = (hands, boards, omaha, out = []) => JSON.stringify([hands.map((h) => [h.seat, h.hole]), boards, omaha, out]);
+
 // hands: [{ seat, hole }]; boards: the boards of the run being dealt; out: other cards already seen
 // (earlier runs, shown folds). Returns Map seat -> percent, each board worth an equal share, ties split.
-export function equity(hands, boards, omaha, out = []) {
-  const key = JSON.stringify([hands.map((h) => [h.seat, h.hole]), boards, omaha, out]);
-  if (cache.has(key)) return cache.get(key);
+// keep: an array that gets [key, answer] for this answer and each one worked out on the way (on the
+// flop, every turn's), for odds-worker.js to send back to the page.
+export function equity(hands, boards, omaha, out = [], keep = null) {
+  const key = oddsKey(hands, boards, omaha, out);
+  const note = (k, v) => { remember(k, v); if (keep) keep.push([k, v]); };
+  if (cache.has(key)) { if (keep) keep.push([key, cache.get(key)]); return cache.get(key); }
   const used = new Set([...hands.flatMap((h) => h.hole), ...boards.flat(), ...out]);
   const rest = CANONICAL_DECK.filter((c) => !used.has(c));
   const need = boards.map((b) => Math.max(0, 5 - b.length));
@@ -73,8 +79,8 @@ export function equity(hands, boards, omaha, out = []) {
       const rivers = rest.length - 1;
       if (rivers > 0) {
         rest.forEach((c, i) => {
-          const k = JSON.stringify([hands.map((h) => [h.seat, h.hole]), [[...b, c]], omaha, out]);
-          if (!cache.has(k)) remember(k, new Map(hands.map((h, x) => [h.seat, (byTurn[i][x] / rivers) * 100])));
+          const k = oddsKey(hands, [[...b, c]], omaha, out);
+          if (!cache.has(k)) note(k, new Map(hands.map((h, x) => [h.seat, (byTurn[i][x] / rivers) * 100])));
         });
       }
     }
@@ -94,6 +100,6 @@ export function equity(hands, boards, omaha, out = []) {
     }
   }
   const pct = new Map([...share].map(([seat, v]) => [seat, trials ? (v / trials) * 100 : 0]));
-  remember(key, pct);
+  note(key, pct);
   return pct;
 }
