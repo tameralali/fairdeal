@@ -89,7 +89,9 @@ export function equity(hands, boards, omaha, out = [], keep = null) {
     let seed = hash(key) || 1;
     const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const pool = rest.slice();
-    const n = omaha ? (boards.length > 1 ? 400 : 700) : 2500;
+    // (a worker beside the page does these, so they can be big enough to land within about a point of
+    // the exact figure: half a point either way, mostly less)
+    const n = omaha ? (boards.length > 1 ? 3000 : 6000) : 12000;
     for (let t = 0; t < n; t++) {
       for (let i = 0; i < total; i++) {
         const j = i + Math.floor(rnd() * (pool.length - i));

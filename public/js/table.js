@@ -184,16 +184,18 @@ function pump() {
   const q = app.queue;
   while (q.length) {
     const prev = app.state;
-    const s = q[0];
+    const real = q[0];
+    // your own action, drawn when you pressed it, stays on until the table's answer has it
+    const s = app.pending ? mineOver(real) : real;
     const hurry = document.hidden || q.length > 6;
     // the end of a betting round: its last action first, the bets still out; a showdown: the cards first
-    const round = !hurry && !app.closed?.has(s) ? roundEnd(prev, s) : null;
-    const reveal = !hurry && !round && !app.closed?.has(s) ? showdownFirst(prev, s) : null;
+    const round = !hurry && !app.closed?.has(real) ? roundEnd(prev, s) : null;
+    const reveal = !hurry && !round && !app.closed?.has(real) ? showdownFirst(prev, s) : null;
     const close = round || reveal;
     const next = close || s;
     const wait = hurry ? 0 : waitFor(prev, next, q.length);
     if (wait > 0) { app.pumpTimer = setTimeout(pump, wait); return; }
-    if (close) (app.closed ||= new WeakSet()).add(s);
+    if (close) (app.closed ||= new WeakSet()).add(real);
     else q.shift();
     const now = Date.now();
     if (acted(prev, next)) app.actAt = now;
@@ -203,11 +205,11 @@ function pump() {
     show(next, prev);
     // the log catches up with what is drawn: a round's last action with its chips; at a showdown the
     // hands shown with the cards turning over, and who collected the pot with it going to them
-    const lines = app.logFor?.get(s);
+    const lines = app.logFor?.get(real);
     if (lines) {
       const now = reveal ? lines.filter((e) => e.kind === 'show') : lines;
       const later = reveal ? lines.filter((e) => e.kind !== 'show') : [];
-      if (later.length) app.logFor.set(s, later); else app.logFor.delete(s);
+      if (later.length) app.logFor.set(real, later); else app.logFor.delete(real);
       if (now.length) takeLog(now);
     }
   }
@@ -221,6 +223,9 @@ function waitFor(prev, s, waiting) {
   if (!was || !h || was.number !== h.number) return t;
   // whatever comes after the bets went in (the next cards, the showdown) waits for them to get there
   t = Math.max(t, (app.sweptAt || 0) + SWEEP_MS + AFTER_SWEEP - now);
+  // the bets going in (or the pot to a winner) come a round's hold after the last action drawn, yours
+  // too: drawn when you pressed it, the table's answer that sweeps them can come just after
+  if (was.players.some((p) => p.bet > 0) && h.players.every((p) => !p.bet)) t = Math.max(t, (app.actAt || 0) + ROUND_HOLD - now);
   if (acted(prev, s, true)) {
     // the more that wait, the shorter the gap (the action just before your turn gets its moment too: it
     // is the one you most need to see)
@@ -282,6 +287,59 @@ function showdownFirst(prev, s) {
   return view;
 }
 
+// Your own action, drawn the moment you press it, as its sound plays: your chips go out, your label
+// shows, your buttons go. The table's answer comes a round trip later (about a fifth of a second from
+// Dubai to the server) and is drawn over it with nothing to change. Until it comes, a state drawn in
+// between (someone's chat, a seat) keeps your action on it; if the table says no, the table goes back
+// to how it is. Null when s is no longer the turn the action was for.
+function mineView(s, mine) {
+  const h = s?.hand, L = h?.legal;
+  if (!L || h.number !== mine.n || `${h.street}|${L.currentBet}|${L.toCall}` !== mine.key) return null;
+  const v = structuredClone(s);
+  const m = v.hand.players.find((p) => p.id === s.me.userId);
+  if (!m) return null;
+  const put = Math.max(0, mine.type === 'call' ? Math.min(L.toCall, L.stack) : mine.type === 'raise' ? Math.min(mine.to - L.myBet, L.stack) : 0);
+  if (mine.type === 'fold') { m.folded = true; m.lastAction = 'Fold'; }
+  else if (mine.type === 'check') m.lastAction = 'Check';
+  else if (mine.type === 'call' || mine.type === 'raise') {
+    m.lastAction = put >= L.stack ? 'All-in' : mine.type === 'call' ? 'Call' : L.isBet ? 'Bet' : 'Raise';
+    m.bet += put; m.committed = (m.committed || 0) + put; m.stack -= put;
+    if (m.stack <= 0) { m.stack = 0; m.allIn = true; }
+    v.hand.potTotal += put;
+    v.hand.currentBet = Math.max(v.hand.currentBet || 0, m.bet);
+  } else return null;
+  Object.assign(v.hand, { actorSeat: null, legal: null, turn: null });
+  return v;
+}
+function drawMine(payload) {
+  const s = app.state, h = s?.hand, L = h?.legal;
+  // only over the table as it is, with nothing still waiting to be drawn
+  if (!L || app.queue?.length || app.pending) return;
+  const mine = { n: h.number, key: `${h.street}|${L.currentBet}|${L.toCall}`, type: payload.type, to: payload.to, real: s };
+  const v = mineView(s, mine);
+  if (!v) return;
+  app.pending = mine;
+  app.actAt = Date.now();
+  clearTimeout(app.pendingTimer);
+  // no answer at all (the connection gone): the table as it is, once the emit has given up
+  app.pendingTimer = setTimeout(undoMine, 11000);
+  show(v, s);
+}
+// a state as it is drawn: with your action on it while the table has not answered it yet
+function mineOver(real) {
+  const v = app.pending && mineView(real, app.pending);
+  if (v) { app.pending.real = real; return v; }
+  if (app.pending) { app.pending = null; clearTimeout(app.pendingTimer); }
+  return real;
+}
+// the table said no (or never answered): back to the table as it is, your buttons with it
+function undoMine() {
+  const p = app.pending;
+  app.pending = null;
+  clearTimeout(app.pendingTimer);
+  if (p && !app.queue?.length) show(p.real, app.state);
+}
+
 // Draws a state (or a moment before it: roundEnd, showdownFirst), with its sounds; the clock and the
 // seal go by the real states as they come (onState).
 function show(s, prev) {
@@ -303,6 +361,8 @@ function show(s, prev) {
     emit('rit', { runs: prefs.autoRun === 'once' ? 1 : 'any' }, { quiet: true });
   }
   if (first) app.fair.onRevealed(s.table.revealedThrough, fetchRecord);
+  // the odds' worker starts once the table is up, so it is ready before the first all in
+  if (first) setTimeout(oddsWorker, 1500);
   render();
   // A finished game opens on its hand history; an open history picks up each hand as it ends. A link
   // with ?hand=N (from the game's summary page) opens the replayer on that hand.
@@ -763,6 +823,21 @@ function fresh(key) {
 }
 
 // The run being dealt: the first whose boards are not all complete, or the last one.
+// The run the seats talk about (what each hand makes, the odds over the cards): the one being dealt
+// once its own cards start coming; until then the one just finished, so what each hand made on it, and
+// who won it, stays up while the next run waits for its cards (whose odds show beside the board).
+// done: that run's cards are all down.
+function shownRun(h) {
+  const cur = currentRun(h);
+  if (cur.r === 0) return cur;
+  const shared = Math.min(5, h.sharedCount ?? 0);
+  if (cur.boards.some((b) => b && b.length > shared)) return cur;
+  const boards = h.boards || [h.board];
+  const bpr = h.boardsPerRun || 1;
+  const r = cur.r - 1;
+  return { r, boards: boards.slice(r * bpr, r * bpr + bpr), others: boards.filter((_, i) => i < r * bpr || i >= r * bpr + bpr), done: true };
+}
+
 function currentRun(h) {
   const boards = h.boards || [h.board];
   const bpr = h.boardsPerRun || 1;
@@ -776,35 +851,58 @@ function currentRun(h) {
 // waits for them: until the answer comes back (a few ms, a little more for hands all in before the
 // flop) the seat or the run keeps the numbers it had, and the table is drawn again with the answer.
 // Where the browser cannot run the worker they are worked out here, as they used to be.
-const ODDS = { cache: new Map(), asked: new Set(), last: new Map(), hand: null, worker: null, off: false, redraw: 0 };
+// The worker answers one question at a time. Only the newest question for each seat's odds or run
+// waits its turn (a card dealt since makes an older one stale), the run being dealt first, so the
+// numbers never trail the cards by more than one sum.
+const ODDS = { cache: new Map(), want: new Map(), busy: null, last: new Map(), hand: null, worker: null, off: false, redraw: 0 };
 function chances(slot, h, hands, boards, omaha, out) {
-  if (ODDS.hand !== h.number) { ODDS.hand = h.number; ODDS.last.clear(); }
+  if (ODDS.hand !== h.number) { ODDS.hand = h.number; ODDS.last.clear(); ODDS.want.clear(); }
   const key = oddsKey(hands, boards, omaha, out);
   let v = ODDS.cache.get(key);
-  if (!v && !ODDS.off) askOdds(key, { key, hands, boards, omaha, out });
+  if (!v && !ODDS.off) askOdds(slot, { key, hands, boards, omaha, out });
   if (!v && ODDS.off) v = equity(hands, boards, omaha, out);
-  if (v) { ODDS.last.set(slot, v); return v; }
+  if (v) { ODDS.last.set(slot, v); if (ODDS.want.get(slot)?.key === key) ODDS.want.delete(slot); return v; }
   return ODDS.last.get(slot) || null;
 }
-function askOdds(key, job) {
-  if (ODDS.asked.has(key)) return;
+function oddsWorker() {
+  if (ODDS.worker || ODDS.off) return ODDS.worker;
   try {
-    if (!ODDS.worker) {
-      const w = new Worker('/js/odds-worker.js', { type: 'module' });
-      w.onmessage = ({ data }) => {
-        ODDS.asked.delete(data.key);
-        for (const [k, v] of data.entries) ODDS.cache.set(k, v);
-        while (ODDS.cache.size > 400) ODDS.cache.delete(ODDS.cache.keys().next().value);
-        // drawn again with the answer, once a frame however many come back
-        if (data.entries.length && !ODDS.redraw) ODDS.redraw = requestAnimationFrame(() => { ODDS.redraw = 0; if (app.state) renderTable(app.state); });
-      };
-      // no worker after all (an old browser, a blocked script): the odds are worked out here
-      w.onerror = () => { ODDS.off = true; ODDS.worker = null; ODDS.asked.clear(); if (app.state) renderTable(app.state); };
-      ODDS.worker = w;
-    }
-    ODDS.asked.add(key);
-    ODDS.worker.postMessage(job);
+    const w = new Worker('/js/odds-worker.js', { type: 'module' });
+    w.onmessage = ({ data }) => {
+      ODDS.busy = null;
+      for (const [k, v] of data.entries) ODDS.cache.set(k, v);
+      while (ODDS.cache.size > 400) ODDS.cache.delete(ODDS.cache.keys().next().value);
+      nextOdds();
+      // drawn again with the answer, once a frame however many come back
+      if (data.entries.length && data.key && !ODDS.redraw) ODDS.redraw = requestAnimationFrame(() => { ODDS.redraw = 0; if (app.state) renderTable(app.state); });
+    };
+    // no worker after all (an old browser, a blocked script): the odds are worked out here
+    w.onerror = () => { ODDS.off = true; ODDS.worker = null; ODDS.busy = null; ODDS.want.clear(); if (app.state) renderTable(app.state); };
+    ODDS.worker = w;
+    // a first small sum, so the worker has its code loaded and warm before the first all in
+    w.postMessage({ key: null, hands: [{ seat: 0, hole: ['As', 'Kd'] }, { seat: 1, hole: ['Qh', 'Qc'] }], boards: [['2c', '7d', 'Jh']], omaha: false, out: [] });
+    ODDS.busy = 'warm';
   } catch { ODDS.off = true; }
+  return ODDS.worker;
+}
+function askOdds(slot, job) {
+  if (ODDS.want.get(slot)?.key === job.key || ODDS.busy === job.key) return;
+  ODDS.want.set(slot, job);
+  if (!oddsWorker()) return;
+  nextOdds();
+}
+function nextOdds() {
+  if (ODDS.busy || !ODDS.worker) return;
+  // the seats' odds (the run being dealt) first, then the runs in order
+  const order = [...ODDS.want.keys()].sort((a, b) => (a.startsWith('seat') ? -1 : 0) - (b.startsWith('seat') ? -1 : 0) || a.localeCompare(b));
+  for (const slot of order) {
+    const job = ODDS.want.get(slot);
+    ODDS.want.delete(slot);
+    if (ODDS.cache.has(job.key)) continue;
+    ODDS.busy = job.key;
+    ODDS.worker.postMessage(job);
+    return;
+  }
 }
 
 // Everyone left is all in with their cards face up and cards still to come: each one's chance of
@@ -824,7 +922,7 @@ function allInChances(h) {
 // short form (Straight (9), not Straight (9 high)), as the runouts use.
 function madeHand(h, hole, brief = false) {
   if (!hole || !hole.length || !hole.every(Boolean)) return '';
-  const { boards } = currentRun(h);
+  const { boards } = shownRun(h);
   if (!boards[0] || boards[0].length < 3) return '';
   const made = boards.map((b) => bestHand(hole, b, GAME_TYPES[h.gameType].omaha)).filter(Boolean);
   if (made.length < 2) return made.length ? shortHandName(made[0].score, brief) : '';
@@ -836,8 +934,10 @@ function boardWinners(h) {
   const r = h && h.phase === 'done' && h.results;
   if (!r || r.uncontested || !r.pots) return null;
   const per = new Map();
-  for (const pot of r.pots) {
-    if (pot.uncontested) continue;
+  // the main pot's (everyone still in it): a side pot someone else won on the same board is not a
+  // split of that board, and shows in what they won on their seat
+  const main = r.pots.find((pot) => !pot.uncontested);
+  for (const pot of main ? [main] : []) {
     for (const run of pot.runs || []) {
       const i = run.b ?? run.run;
       const m = per.get(i) || new Map();
@@ -924,6 +1024,19 @@ function runShares(h, r) {
   return out;
 }
 
+// Every run's shares together, each run an equal part: what each player won of the runs, as a percent.
+function allRunShares(h) {
+  const n = runCount(h);
+  let out = null;
+  for (let r = 0; r < n; r++) {
+    const one = runShares(h, r);
+    if (!one) return null;
+    out ||= new Map([...one.keys()].map((seat) => [seat, 0]));
+    for (const [seat, v] of one) out.set(seat, (out.get(seat) || 0) + v / n);
+  }
+  return out;
+}
+
 // The last run whose cards are all down, or -1.
 function lastRunDone(h) {
   const boards = h.boards || [h.board];
@@ -936,8 +1049,8 @@ function lastRunDone(h) {
 }
 
 // The odds on each seat: the chance of winning the run being dealt while its cards are to come. When a
-// run's last card is down, its winner goes to 100% (the others to 0) and that stays up for a moment
-// before the next run's odds, or until the next hand after the last run. The numbers count from
+// run's last card is down, its winner goes to 100% (the others to 0) and that stays up until the next
+// run's own cards start coming (shownRun), or for a moment after the last run. The numbers count from
 // where they were to where they go (animateOdds).
 const EQ_HOLD = 1800;
 function seatOdds(h) {
@@ -945,6 +1058,23 @@ function seatOdds(h) {
   // runs already over when this hand is first seen (a reload mid-runout) are not held again
   if (!app.eq || app.eq.hand !== h.number) app.eq = { hand: h.number, shown: new Map(), had: false, done: lastRunDone(h), at: 0, final: null, timer: null, raf: 0 };
   const e = app.eq;
+  // the hand over after running it more than once: each player's share of the runs (two runs of three
+  // is 67%), not the last run's 100% and 0%, which would show a player who won most of it at 0%
+  if (h.phase === 'done' && runCount(h) > 1 && e.had) {
+    const all = allRunShares(h);
+    if (all) return all;
+  }
+  // between runs: the one just finished, with its winner, as the hands' labels show it (and while the
+  // next run's first odds are on their way, still that)
+  const sr = shownRun(h);
+  if (sr.done && h.phase !== 'done' && (h.actorSeat === null || h.actorSeat === undefined)) {
+    const shares = e.had || allInChances(h) ? runShares(h, sr.r) : null;
+    if (shares) {
+      e.had = true;
+      if (sr.r > e.done) { e.done = sr.r; e.final = shares; e.at = Date.now(); }
+      return shares;
+    }
+  }
   const live = allInChances(h);
   if (live) e.had = true;
   if (e.had) {
@@ -1225,7 +1355,7 @@ function renderTable(s) {
         const name = runsN > 1 && h.phase === 'done' ? '' : madeHand(h, p.hole, runsN > 1);
         // two boards: both hands, on two lines where one would reach over a box (fitLabels)
         const parts = name.split(' / ').map((x) => `<span>${esc(x)}</span>`);
-        if (name) extra += `<span class="made n${count}">${runsN > 1 ? `<i>#${currentRun(h).r + 1}</i>` : ''}${parts.join('<span class="sep"> / </span>')}</span>`;
+        if (name) extra += `<span class="made n${count}">${runsN > 1 ? `<i>#${shownRun(h).r + 1}</i>` : ''}${parts.join('<span class="sep"> / </span>')}</span>`;
       }
     }
 
@@ -1758,9 +1888,13 @@ function fitTags() {
   // so each part counts, the game and blinds, the tags under them and the buttons
   const top = els.top ? [...els.top.querySelectorAll(':scope > *, :scope > * > *')].map((el) => el.getBoundingClientRect()).filter((q) => q.width && q.height) : [];
   const chrome = controlRects();
+  // the middle of the table too: the board, the pot, and beside a hand run more than once each run's
+  // name and who won it, which a win under a seat by the board could reach over
+  const middle = [...els.center.querySelectorAll('.boards .card:not(.slot), .pot:not(.ghost), .rtag, .results > div, .replay-btn, .rit-note')].map((el) => el.getBoundingClientRect()).filter((q) => q.width && q.height);
   const cost = (tag, own) => {
     const r = tag.getBoundingClientRect();
     let n = 0;
+    for (const q of middle) if (hit(r, q)) n++;
     seats.forEach((x, i) => {
       // its own name and stack too, which a short box (a phone on its side) can leave right at its edge
       if (x === own) { for (const q of rectsOf(x, '.made, .eq, .dbtn, .nm, .st')) if (hit(r, q)) n++; return; }
@@ -2289,7 +2423,9 @@ function firePre(h, L) {
     if (!LL || `${hh.number}|${hh.street}|${LL.currentBet}|${LL.toCall}` !== turn) return;
     soundMine(type, LL);
     app.myActAt = Date.now();
-    emit('action', { type }).then((ack) => { if (!ack.ok) { app.actionKey = null; render(); } });
+    // drawn once the table being drawn now is done (Call any goes in from inside that drawing)
+    queueMicrotask(() => drawMine({ type }));
+    emit('action', { type }).then((ack) => { if (!ack.ok) { undoMine(); app.actionKey = null; render(); } });
   };
   clearTimeout(app.preTimer);
   if (pre.kind === 'callany') go();
@@ -2566,8 +2702,13 @@ async function act(type, sure = false) {
   }
   soundMine(payload.type, L, payload.to);
   app.myActAt = Date.now();
+  const raising = app.raiseOpen;
+  app.raiseOpen = false;
+  drawMine(payload);
   const ack = await emit('action', payload);
-  if (ack.ok) { app.raiseOpen = false; return; }
+  if (ack.ok) return;
+  undoMine();
+  app.raiseOpen = raising;
   buttons.forEach((b) => { b.disabled = false; });
   app.actionKey = null;
   render();
