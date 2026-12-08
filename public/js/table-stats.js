@@ -186,8 +186,8 @@ async function loadStats(scope, game) {
 
 export async function statsDialog() {
   const t = app.state.table;
-  let scope = 'game';
-  let game = 'all';
+  let scope = hudScope();
+  let game = hudGame();
   const dlg = dialog({ title: 'Stats', className: 'wide stats-dlg', body: '<p class="muted">Loading…</p>' });
   const draw = async () => {
     const st = await loadStats(scope, game);
@@ -218,13 +218,19 @@ export async function statsDialog() {
 }
 
 // ---------- one player: money, stats, biggest hands ----------
+// The hands the numbers on the seats come from: the game type being played (NLH while NLH is dealt in
+// a mixed game), from this game or from all the club's games as the HUD is set. The sheet and the
+// Stats table open on the same, so what they show matches the seat; the buttons switch to the rest.
+const hudGame = () => app.state?.hud?.game || 'all';
+const hudScope = () => (prefs.hud === 'all' && app.state?.table.clubId ? 'all' : 'game');
+
 export async function playerSheet(userId) {
   const [lr, hr] = await Promise.all([emit('ledger:get'), emit('hands:list')]);
   if (!lr.ok || !hr.ok) return;
   const row = lr.ledger.rows.find((x) => x.userId === userId);
   const hands = hr.hands.filter((h) => h.nets[userId] !== undefined);
-  let game = 'all';
-  let scope = 'game';
+  let game = hudGame();
+  let scope = hudScope();
   const first = await loadStats('game', 'all');
   const name = row?.name || first?.players.find((p) => p.userId === userId)?.name || 'Player';
   const dlg = dialog({ title: name, className: 'wide', body: '<p class="muted">Loading…</p>' });
@@ -246,7 +252,7 @@ export async function playerSheet(userId) {
         <div><small>Cash-outs</small><b>${row ? fmtC(row.buyOut) : '-'}</b></div>
         <div><small>${row?.seated ? 'Stack now' : 'Stack'}</small><b>${row?.seated ? fmtC(row.stack) : '-'}</b></div>
         <div><small>Net this game</small><b>${row ? money(row.net) : '-'}</b></div>
-        <div><small>Hands played</small><b>${hands.length}</b></div>
+        <div><small>Hands played</small><b>${hands.length}</b>${game !== 'all' ? `<span>${mine.length} ${esc(gameShort(game))}</span>` : ''}</div>
       </div>
       <div class="stats-bar">
         ${app.state.table.clubId ? `<div class="seg" data-scope role="group" aria-label="Which hands"><button type="button" data-v="game" class="${scope === 'game' ? 'on' : ''}">This game</button><button type="button" data-v="all" class="${scope === 'all' ? 'on' : ''}">All games in the club</button></div>` : ''}
