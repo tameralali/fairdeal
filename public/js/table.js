@@ -372,7 +372,19 @@ function show(s, prev) {
   tableSounds(prev, s);
   announceSeats(prev, s);
   announceVote(prev, s);
+  announceBlinds(prev, s);
   D.onState(s);
+}
+
+// The blinds going up (a new level of a tourney, the next step of the game's format, the host's
+// change): a banner for the whole table, from the hand they start in.
+function announceBlinds(prev, s) {
+  const a = prev?.table?.settings, b = s.table?.settings;
+  if (!a || !b || (a.smallBlind === b.smallBlind && a.bigBlind === b.bigBlind)) return;
+  const up = b.bigBlind > a.bigBlind || (b.bigBlind === a.bigBlind && b.smallBlind > a.smallBlind);
+  const tv = s.table.tourney;
+  const where = tv && tv.levels ? `Level ${tv.level + 1} of ${tv.levels.length}, from this hand` : 'From this hand';
+  announce(`${up ? 'Blinds up to' : 'Blinds now'} ${fmt(b.smallBlind)} / ${fmt(b.bigBlind)}`, `${where}. They were ${fmt(a.smallBlind)} / ${fmt(a.bigBlind)}.`, up ? '' : 'soft');
 }
 
 // Calling 30 is announced across the table for everyone, as well as the countdown on the seat: when
@@ -385,6 +397,12 @@ function announceSeats(prev, s) {
     if (!info) continue;
     const was = prev.seats.find((x) => x && x.userId === info.userId);
     if (!was || info.leaving) continue;
+    // a time bank used on their turn: why the table is waiting, and how long
+    if ((info.timeBanks || 0) < (was.timeBanks || 0) && s.hand?.turn?.seat === info.seat && s.hand.turn.usingBank) {
+      const you = info.userId === s.me.userId;
+      const left = info.timeBanks || 0;
+      announce(you ? 'You used a time bank' : `${info.name} used a time bank`, `${BANK_SECONDS} more seconds on the clock, ${left ? `${left} time bank${left === 1 ? '' : 's'} left` : 'no more time banks'}`, 'soft');
+    }
     const you = info.userId === s.me.userId;
     if (info.leaveAt && !was.leaveAt) announce(you ? 'You called 30' : `${info.name} called 30`, you ? 'You leave in 30 minutes' : 'Leaving in 30 minutes');
     else if (info.leaveAt && was.leaveAt && info.leaveAt - was.leaveAt > 60000) announce(you ? 'Your 30 minutes start again' : `${info.name}'s 30 minutes start again`, 'Won a pot over the line');
