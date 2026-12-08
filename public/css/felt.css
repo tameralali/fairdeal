@@ -180,7 +180,7 @@
 :where(.table-area) .bubble span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 :where(.table-area) .bubble.fresh { animation: pop .18s ease-out; }
 /* below the box, pointing up at it; or above it, pointing down */
-:where(.table-area) .bubble::before { content: ''; position: absolute; right: 1.1em; top: -.45em; border: .5em solid transparent; border-top: 0; border-bottom-color: var(--brass); }
+:where(.table-area) .bubble::before { content: ''; position: absolute; right: var(--tail, 1.1em); top: -.45em; border: .5em solid transparent; border-top: 0; border-bottom-color: var(--brass); }
 :where(.table-area) .seat.upper .bubble.out, :where(.table-area) .seat.lower .bubble.in { top: auto; bottom: calc(100% + var(--u) * .9); }
 /* on the outside the bubble clears the last action, which sits on that edge */
 :where(.table-area) .seat.upper .bubble.out { bottom: calc(100% + var(--u) * 1.7); }

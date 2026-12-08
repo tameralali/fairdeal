@@ -1773,14 +1773,20 @@ function fitBubbles() {
     // last, over the talker's own name and stack for those few seconds, as PokerNow does: it hides only
     // their own numbers (1 when they have folded, 2 otherwise), better than another player's or a bet
     ways.push({ at: 'on', f: 0, g: 0, base: own.classList.contains('folded') ? 1 : 2 });
+    // Slid along the box to the right, its pointer moves back along the bubble by as much, so it still
+    // points at the box and not at the felt beyond it; a slide the bubble is too short for is not tried.
+    const em = parseFloat(getComputedStyle(b).fontSize) || 12;
     const put = (x) => {
       b.classList.remove('in', 'out', 'by', 'l', 'r', 'on');
       if (x.at === 'by') b.classList.add('by', x.side); else b.classList.add(x.at);
       b.style.translate = x.f || x.g ? `${(x.f * w).toFixed(0)}px ${(x.g * h).toFixed(0)}px` : '';
+      if (x.at !== 'by' && x.at !== 'on' && x.f > 0) b.style.setProperty('--tail', `calc(1.1em + ${(x.f * w).toFixed(0)}px)`);
+      else b.style.removeProperty('--tail');
     };
     let best = null;
     for (const x of ways) {
       put(x);
+      if (x.at !== 'by' && x.at !== 'on' && x.f > 0 && x.f * w + 2.6 * em > rectOf(b).width) continue;
       const c = cost() + (x.base || 0);
       if (!best || c < best.c) best = { ...x, c };
       if (!c) break;
