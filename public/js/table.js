@@ -981,7 +981,7 @@ function madeHand(h, hole, brief = false) {
   const sr = shownRun(h);
   const bpr = h.boardsPerRun || 1;
   // the cards that can be read so far (boardDown)
-  const boards = sr.boards.map((b, side) => b.slice(0, readLen(h, sr.r * bpr + side, b)));
+  const boards = sr.boards.map((b, side) => (b ? b.slice(0, readLen(h, sr.r * bpr + side, b)) : []));
   if (!boards[0] || boards[0].length < 3) return '';
   const made = boards.map((b) => bestHand(hole, b, GAME_TYPES[h.gameType].omaha)).filter(Boolean);
   if (made.length < 2) return made.length ? shortHandName(made[0].score, brief) : '';
@@ -1588,8 +1588,6 @@ function clearOfInfo() {
   }
 }
 
-// After each drawing, and when the window changes size: the board as big as the seats allow, then
-// everything placed round it kept clear of everything else, in this order.
 // Where each player's box is on screen now (part way through a glide too), by who they are
 function seatSpots() {
   const m = new Map();
@@ -1634,6 +1632,8 @@ function glideSeats() {
   for (const e of els.chips.querySelectorAll('.bet[data-uid]')) glide(e, true);
 }
 
+// After each drawing, and when the window changes size: the board as big as the seats allow, then
+// everything placed round it kept clear of everything else, in this order.
 function fitAll() {
   atRest(() => {
     fitBoard();
@@ -1970,10 +1970,11 @@ function fitLabels() {
   };
   // left, clear of the player's own name, as far as the window allows
   const left = (r, i) => { const over = who[i] ? r.right - who[i].left + 3 : 0; return Math.max(0, Math.min(over, r.left - 2)); };
-  // up, just clear of whoever is below, by at most two thirds of the label's height
+  // up, just clear of whoever is below (or the board, beside a tall one), by at most two thirds of the
+  // label's height
   const up = (r, i) => {
     let need = 0;
-    for (const q of others(i)) if (hit(r, q) && q.top > r.top) need = Math.max(need, r.bottom - q.top + 2);
+    for (const q of [...others(i), ...middle]) if (hit(r, q) && q.top > r.top) need = Math.max(need, r.bottom - q.top + 2);
     return need > 0 && need <= (r.bottom - r.top) * 0.65 ? need : 0;
   };
   labels.forEach((m, i) => {
