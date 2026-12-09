@@ -3038,10 +3038,12 @@ function bindPressRescue() {
   }, true);
   document.addEventListener('pointercancel', () => { press = null; }, true);
   document.addEventListener('click', (e) => {
-    if (press) press.clicked = true;
+    const el = e.target.closest?.(PRESSABLE);
+    // the browser clicked the button itself after all (one that only goes to the row round it, as
+    // some browsers send, is no click on it)
+    if (press && el && pressKey(el) === press.key) press.clicked = true;
     // the browser's own click coming after one already made for it (a tap's click can come late)
     if (rescued && e.isTrusted && Date.now() - rescued.at < 800) {
-      const el = e.target.closest?.(PRESSABLE);
       const twin = el && pressKey(el) === rescued.key;
       rescued = null;
       if (twin) { e.stopImmediatePropagation(); e.preventDefault(); }
