@@ -5,6 +5,9 @@
 /* --au is the table's unit, set from its width; the middle of the table can be drawn smaller (--bk)
    to keep the board clear of the players (fitBoard) */
 .table-area { position: relative; --au: 10px; --u: var(--au); }
+/* registered so a change of the middle's size or place can glide (table.js, glideBoard) */
+@property --bk { syntax: '<number>'; inherits: true; initial-value: 1; }
+@property --by { syntax: '<number>'; inherits: true; initial-value: 0; }
 :where(.table-area) .center { --u: calc(var(--au) * var(--bk, 1)); }
 /* green felt with a lighter middle, a dark rim, and the edge of the table showing below it */
 :where(.table-area) .felt {

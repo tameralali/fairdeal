@@ -1475,7 +1475,7 @@ function renderTable(s) {
     // keeps one size through every street, between hands and when someone sits a hand out. (It used to
     // count only the bets on the table, and grew in the pause before each street's cards and shrank back
     // as players acted.) It changes only when a seat is taken or left, or the window changes size.
-    app.boxes.push(g.bet);
+    app.boxes.push({ ...g.bet, bet: true });
     seats += `<div class="${cls}${bubble ? ' talking' : ''}" style="${pos}" data-uid="${esc(info.userId)}" ${s.me.isHost && !isMe ? `data-player="${esc(info.userId)}" title="Host actions for ${esc(info.name)}"` : ''}>
       <div class="plate">
         ${fan}${extra}
@@ -1658,7 +1658,17 @@ function atRest(fn) {
   const a = els.area;
   if (!a || a.classList.contains('at-rest')) return fn();
   a.classList.add('at-rest');
-  try { return fn(); } finally { a.classList.remove('at-rest'); }
+  // the board on its way to a new size (glideBoard) counts at that size
+  const gl = els.center ? els.center.getAnimations().filter((x) => x.id === 'bk' && x.playState === 'running') : [];
+  const at = gl.map((x) => x.currentTime);
+  for (const x of gl) x.currentTime = x.effect.getComputedTiming().endTime - 1;
+  try { return fn(); } finally {
+    gl.forEach((x, i) => { if (x.playState !== 'idle') x.currentTime = at[i]; });
+    // a glide begun while measuring was held at its end for the rest of it: it starts now
+    for (const x of app.glideNew || []) if (x.playState !== 'idle') x.currentTime = 0;
+    app.glideNew = [];
+    a.classList.remove('at-rest');
+  }
 }
 
 // The board never goes under a player: where a seat's box or cards would reach over it, the middle of
@@ -1668,7 +1678,31 @@ function atRest(fn) {
 // worked out from the board as drawn at one scale is a little off at another: it is worked out again
 // at the new size until it settles, so the board comes out the same whatever size it was before.
 // It may be moved up or down a little too (--by), wherever that lets it be drawn larger.
+// While a hand run more than once is dealt, nobody can bet and the bets are in the pot: the runs,
+// stacked over each other, need only keep clear of the players, and stay the size and in the place
+// the board had, overlapping more where they need the room (smaller only if a player is in the way
+// even so), so the cards do not change size as the runout starts.
+// Where the board does change size (the window, a seat taken or left, a runout with no room to
+// overlap), it goes there smoothly, in under half a second, rather than jumping.
 function fitBoard() {
+  const from = app.bkShown;
+  const fromY = app.byShown || 0;
+  fitBoardNow();
+  const to = app.bk || 1;
+  const toY = app.by || 0;
+  if (from !== undefined && (Math.abs(to - from) > 0.012 || Math.abs(toY - fromY) > 0.25)) glideBoard(from, fromY, to, toY);
+  app.bkShown = to;
+  app.byShown = toY;
+}
+function glideBoard(from, fromY, to, toY) {
+  const c = els.center;
+  if (!c.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const x of c.getAnimations()) if (x.id === 'bk') x.cancel();
+  const a = c.animate([{ '--bk': String(from), '--by': String(fromY) }, { '--bk': String(to), '--by': String(toY) }], { duration: 420, easing: 'cubic-bezier(.3, .6, .3, 1)' });
+  a.id = 'bk';
+  if (els.area.classList.contains('at-rest')) { a.currentTime = 419; (app.glideNew ||= []).push(a); }
+}
+function fitBoardNow() {
   const c = els.center;
   const set = (t, y) => {
     if (t >= 1) c.style.removeProperty('--bk'); else c.style.setProperty('--bk', t.toFixed(3));
@@ -1676,6 +1710,25 @@ function fitBoard() {
   };
   const was = app.bk || 1;
   const wasY = app.by || 0;
+  const sr = c.querySelector('.boards.stackruns');
+  if (sr && !app.portrait) {
+    const boxes = app.boxes.filter((r) => !r.bet);
+    set(was, wasY);
+    // the runs overlap a little more where that keeps the cards their size (each covered card's
+    // number and suit still show above the next)
+    // (closer than about a quarter of a card, the covered cards' numbers are drawn a little smaller)
+    const k = parseFloat(sr.style.getPropertyValue('--k')) || 2;
+    for (let f = 0.5 - 0.05 * k; f > 0.195; f -= 0.01) {
+      sr.style.setProperty('--off', `calc(var(--w) * var(--ratio) * ${f.toFixed(2)})`);
+      sr.classList.toggle('tight', f < 0.265);
+      if (boardFit({ area: els.area, center: c, boxes, bk: was, by: wasY }) >= was - 0.003) return;
+    }
+    const got = boardFit({ area: els.area, center: c, boxes, bk: was, by: wasY, shift: true });
+    app.bk = Math.min(was, got.t);
+    app.by = got.by;
+    set(app.bk, app.by);
+    return;
+  }
   let bk = was;
   let by = wasY;
   let got = { t: was, by: wasY };

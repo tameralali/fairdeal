@@ -213,6 +213,8 @@ html, body { overflow: hidden; }
 .rit-box .act.call { --ac: var(--fill-hi); }
 .rit-box p { flex: 1 1 14rem; max-width: 34rem; }
 .rit-box .rit-picks { margin-top: .3em; color: var(--text); }
+/* in a short window the vote keeps to who picked what, so it stays clear of your cards */
+@media (max-height: 800px) { .rit-box .rit-why { display: none; } }
 .rit-box .rit-picks b { color: var(--brass-hi); font-weight: 700; }
 /* your current pick */
 .rit-box .act.on { box-shadow: 0 0 0 3px var(--room-2), 0 0 0 5px #fff; }
@@ -708,6 +710,11 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
 .board.runs .card.stk .ci b { font-size: calc(var(--w) * .4); }
 .board.runs .card.stk .ci b.r10 { font-size: calc(var(--w) * .34); }
 .board.runs .card.stk .ci .su { display: block; width: calc(var(--w) * .22); height: calc(var(--w) * .22); margin-top: calc(var(--w) * .05); }
+/* runs overlapping closer, to keep the cards their size where room is short (fitBoard): smaller */
+.boards.stackruns.tight .board.runs .card.stk .ci { top: 2.5%; }
+.boards.stackruns.tight .board.runs .card.stk .ci b { font-size: calc(var(--w) * .3); }
+.boards.stackruns.tight .board.runs .card.stk .ci b.r10 { font-size: calc(var(--w) * .26); }
+.boards.stackruns.tight .board.runs .card.stk .ci .su { width: calc(var(--w) * .17); height: calc(var(--w) * .17); margin-top: calc(var(--w) * .035); }
 /* beside each run's row: its number, then its winner and their hand, or each player's odds until its
    cards are all down */
 .rtags { position: absolute; right: calc(100% + var(--u) * 1.1); top: 0; width: calc(var(--u) * 13); height: 100%; }
