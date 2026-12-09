@@ -6,6 +6,13 @@ import { applyPrefs } from './cards.js';
 import { app, fmt, gameName } from './table-core.js';
 import { buildReplay, canReplay } from '/shared/replay.js';
 import { feltHTML, fitFelt, feltLayout, countOdds, onReplayOdds, warmReplayOdds, icon, STEP_MS, LETTER } from './hand-history.js';
+// The page is drawn into the body anew, keeping the suits' drawings (cards.js puts them first in the
+// body, and every card's suit points at them)
+function setBody(html) {
+  const sprite = document.getElementById('suit-sprite');
+  document.body.innerHTML = html;
+  if (sprite) document.body.prepend(sprite);
+}
 import { wordmarkHTML } from './brand.js';
 
 applyPrefs();
@@ -14,7 +21,7 @@ const when = (at) => new Date(at).toLocaleString([], { month: 'short', day: 'num
 const HOLD_MS = 2400;
 
 function fatal(msg) {
-  document.body.innerHTML = `<main class="sh-gone"><a class="sh-brand" href="/">${wordmarkHTML(26)}</a><h2>${esc(msg)}</h2><p class="muted">Ask whoever sent it for a new link.</p></main>`;
+  setBody(`<main class="sh-gone"><a class="sh-brand" href="/">${wordmarkHTML(26)}</a><h2>${esc(msg)}</h2><p class="muted">Ask whoever sent it for a new link.</p></main>`);
 }
 
 async function start() {
@@ -34,13 +41,13 @@ async function start() {
   document.title = `Hand #${rec.handNumber}, ${table.name} | The Aquarium`;
   const meta = [table.name, gameName(rec.gameType), rec.isBomb ? 'bomb pot' : '', rec.doubleBoard ? 'two boards' : '', `blinds ${fmt(rec.smallBlind)}/${fmt(rec.bigBlind)}`, rec.runCount > 1 ? `ran ${rec.runCount} times` : '', when(rec.startedAt)].filter(Boolean).join(', ');
 
-  document.body.innerHTML = `<main class="hh-main sh-main" tabindex="-1" aria-label="Hand">
+  setBody(`<main class="hh-main sh-main" tabindex="-1" aria-label="Hand">
     <header class="sh-top"><a class="sh-brand" href="/" title="The Aquarium">${wordmarkHTML(22)}</a><span class="sh-by">Shared by ${esc(by.name || 'a player')}</span></header>
     <div class="hh-head"><div><h3>Hand #${rec.handNumber}</h3><p>${esc(meta)}</p></div></div>
     <div class="hh-stage"></div>
     <div class="hh-step" aria-live="polite"></div>
     <div class="sh-ctrl"></div>
-  </main>`;
+  </main>`);
   const main = document.querySelector('.sh-main');
   const $ = (q) => main.querySelector(q);
 

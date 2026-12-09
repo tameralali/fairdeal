@@ -693,7 +693,35 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
   let grid = '';
   let cols = 'auto';
   let capped = false;
-  if (stacked) {
+  // Run more than once on one board, as the table draws it, for the whole hand: the cards the runs
+  // share once, each run's own cards stacked in their column over the run before, every card full
+  // size, so nothing changes size as the runs come; beside each run its winner and hand, or the odds.
+  const stackRuns = runs > 1 && bpr === 1;
+  if (stackRuns) {
+    const sharedN = Math.min(5, rec.dealt?.sharedCount ?? 0);
+    for (let j = 0; j < 5; j++) {
+      const multi = j >= sharedN;
+      const n = multi ? runs : 1;
+      let cards = '';
+      for (let r = 0; r < n; r++) {
+        const under = r < n - 1 ? ' stk' : '';
+        const c = j < (step.cuts[r] || 0) ? R.boards[r][j] : null;
+        cards += c ? cardHTML(c, under, `--r:${r}`) : `<span class="card slot${under}" aria-hidden="true" style="--r:${r}"></span>`;
+      }
+      grid += `<div class="bcol${multi ? ' multi' : ''}">${cards}</div>`;
+    }
+    const tags = Array.from({ length: runs }, (_, r) => {
+      const w = boardWin(r);
+      let body = '';
+      if (w) body = `<span class="rbody"><b class="rwin">${winText(w)}</b>${w.hand ? `<small class="rhand">${esc(w.hand)}</small>` : ''}</span>`;
+      else if (od && od.odds && r === od.run) {
+        const list = [...od.odds].sort((a, b) => b[1] - a[1]).slice(0, 3);
+        body = `<span class="rbody rodds">${list.map(([seat, x]) => `<span class="${eqTone(x)}"><b>${esc(nameOf(seat))}</b> ${pctText(x)}</span>`).join('')}</span>`;
+      }
+      return `<span class="rtag${w ? ' done' : body ? ' odds' : ''}" style="--r:${r}"><i><span class="rw">Run </span>${r + 1}</i>${body}</span>`;
+    }).join('');
+    grid = `<div class="board runs" aria-label="Board, run ${runs} times"><div class="rtags" aria-hidden="true">${tags}</div>${grid}</div>`;
+  } else if (stacked) {
     for (let b = 0; b < bpr; b++) grid += `<span class="run">Board ${b + 1}${step.final ? runSide(b, 0) : ''}</span><div class="board" aria-label="Board ${b + 1}">${slots(b)}</div>`;
     cols = 'auto auto';
   } else if (runs > 1 || bpr > 1) {
@@ -713,7 +741,7 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
     grid = `<div class="board" aria-label="Board">${slots(0)}</div>`;
   }
   const bomb = rec.isBomb ? '<span class="bomb">Bomb pot</span>' : '';
-  const center = `${above}<div class="boards k${Math.min(runsUp, 4)} b${bpr}${stacked ? ' stacked' : ''}${capped ? ' capped' : ''}" style="grid-template-columns:${cols}">${grid}</div>
+  const center = `${above}<div class="boards ${stackRuns ? 'kr stackruns' : `k${Math.min(runsUp, 4)}`} b${bpr}${stacked ? ' stacked' : ''}${capped ? ' capped' : ''}" style="grid-template-columns:${cols}${stackRuns ? `;--k:${runs}` : ''}">${grid}</div>
     <div class="below"><div class="meta">${bomb}<span>${esc(gameShort(rec.gameType))} hand ${rec.handNumber}</span></div></div>`;
   return `<div class="rp-stage" data-layout="${portrait ? 'portrait' : 'wide'}" style="--felt:${esc(prefs.felt || app.state?.table.settings.feltColor || '#507a4e')}">
     <div class="table-area ${portrait ? 'portrait' : 'wide'}">

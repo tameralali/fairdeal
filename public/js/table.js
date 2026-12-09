@@ -1706,11 +1706,11 @@ const meets = (a, c, k = 1) => a.left < c.right - k && c.left < a.right - k && a
 const seatParts = (root, sel = '.plate, .fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30') => [...root.querySelectorAll(sel)].map(rectOf).filter(shows);
 
 // Beside a hand run more than once, each run's tag sits by its row of cards, on the left. Where one
-// would reach a seat or a bet, the first of these that reaches nothing: the board a little smaller (to
-// 85% at the least), the tags listed under the board (the cards keep their size); then the same with
-// the tags cut to a line each (the winner or the best odds, no hands: the seats show those), the
-// board as small as it needs to be, and each run's number alone beside its row. With none of them
-// clear, whichever covers least. (The lines under the board count too, as fitResults would set them.)
+// would reach a seat or a bet, the first of these that reaches nothing: the tags listed under the
+// board, cut to a line each (the winner or the best odds, no hands: the seats show those), both, or
+// each run's number alone beside its row. The board itself keeps its size, so the cards never change
+// size as the runs come. With none of them clear, whichever covers least. (The lines under the board
+// count too, as fitResults would set them.)
 function fitRuns() {
   const c = els.center;
   c.classList.remove('runs-under', 'runs-tight', 'runs-bare');
@@ -1737,13 +1737,6 @@ function fitRuns() {
   const covered = () => [...c.querySelectorAll('.rtags .rtag, .below .rlist .rtag, .below .results > div')]
     .reduce((n, el) => { const r = rectOf(el); return shows(r) ? n + parts.filter((q) => meets(r, q)).length : n; }, 0);
   const base = app.bk || 1;
-  // how small the board would have to be for the tags beside it, as they are or cut to a line: the
-  // tags' letters stop shrinking at their smallest size, so a step or two smaller is tried as well
-  const smaller = (tight) => {
-    put({ bk: base, under: false, tight });
-    const t = boardFit({ area: els.area, center: c, boxes: app.boxes, bk: base, tags: true });
-    return t < base - 0.012 ? [t, t - 0.05, t - 0.1].filter((x) => x >= 0.6) : [];
-  };
   let best = null;
   const tryWay = (w) => {
     put(w);
@@ -1752,13 +1745,9 @@ function fitRuns() {
     return !n;
   };
   if (tryWay({ bk: base, under: false, tight: false })) return;
-  const full = smaller(false);
-  if (full.length && full[0] >= 0.85 && tryWay({ bk: full[0], under: false, tight: false })) return;
   if (tryWay({ bk: base, under: true, tight: false })) return;
   if (tryWay({ bk: base, under: false, tight: true })) return;
-  for (const t of smaller(true)) if (tryWay({ bk: t, under: false, tight: true })) return;
   if (tryWay({ bk: base, under: true, tight: true })) return;
-  for (const t of full) if (tryWay({ bk: t, under: false, tight: false })) return;
   // and at the last, beside the board each run's number alone, by its row
   if (tryWay({ bk: base, under: false, tight: true, bare: true })) return;
   put(best);
