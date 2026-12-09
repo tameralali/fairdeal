@@ -836,6 +836,12 @@ function boardDown(h, i, j, c) {
   const at = app.sched?.get(key);
   return at === undefined || at + CARD_SEEN <= Date.now();
 }
+// how many of board i's cards can be read so far, from the first
+function readLen(h, i, b) {
+  let j = 0;
+  while (j < b.length && boardDown(h, i, j, b[j])) j++;
+  return j;
+}
 // the seats drawn again as the board's last new card can be read, so the names take it in
 function boardLanded(at) {
   if (app.landTimer && app.landAt >= at) return;
@@ -873,16 +879,17 @@ function fresh(key) {
 
 // The run being dealt: the first whose boards are not all complete, or the last one.
 // The run the seats talk about (what each hand makes, the odds over the cards): the one being dealt
-// once its own cards start coming; until then the one just finished, so what each hand made on it, and
-// who won it, stays up while the next run waits for its cards (whose odds show beside the board).
+// once its own cards can be read, enough of them to name a hand (its flop, or the first card past
+// those the runs share); until then the one just finished, so what each hand made on it, and who won
+// it, stays up while the next run's cards come and turn over (their odds show beside the board).
 // done: that run's cards are all down.
 function shownRun(h) {
   const cur = currentRun(h);
   if (cur.r === 0) return cur;
   const shared = Math.min(5, h.sharedCount ?? 0);
-  if (cur.boards.some((b) => b && b.length > shared)) return cur;
   const boards = h.boards || [h.board];
   const bpr = h.boardsPerRun || 1;
+  if (cur.boards.some((b, side) => b && readLen(h, cur.r * bpr + side, b) > Math.max(shared, 2))) return cur;
   const r = cur.r - 1;
   return { r, boards: boards.slice(r * bpr, r * bpr + bpr), others: boards.filter((_, i) => i < r * bpr || i >= r * bpr + bpr), done: true };
 }
@@ -974,11 +981,7 @@ function madeHand(h, hole, brief = false) {
   const sr = shownRun(h);
   const bpr = h.boardsPerRun || 1;
   // the cards that can be read so far (boardDown)
-  const boards = sr.boards.map((b, side) => {
-    const out = [];
-    for (let j = 0; j < b.length && boardDown(h, sr.r * bpr + side, j, b[j]); j++) out.push(b[j]);
-    return out;
-  });
+  const boards = sr.boards.map((b, side) => b.slice(0, readLen(h, sr.r * bpr + side, b)));
   if (!boards[0] || boards[0].length < 3) return '';
   const made = boards.map((b) => bestHand(hole, b, GAME_TYPES[h.gameType].omaha)).filter(Boolean);
   if (made.length < 2) return made.length ? shortHandName(made[0].score, brief) : '';
