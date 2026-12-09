@@ -366,6 +366,10 @@ function show(s, prev) {
   // your turn's call comes just after the sound of the action that brought it, not on top of it, and
   // not before you can see what you act on (your cards being dealt, the board's turning over)
   if (newTurn && prefs.sound) playSound('turn', Math.max(acted(prev, s, true) ? 0.3 : 0, ((app.seeAt || 0) - Date.now()) / 1000));
+  // the vote on running it more than once wants an answer too
+  const newVote = !!(h?.rit?.canChoose && h.rit.myChoice === null && app.voteSeen !== h.number);
+  if (newVote) app.voteSeen = h.number;
+  if (newTurn || newVote) clearTheButtons();
   // A finished game opens on its hand history; an open history picks up each hand as it ends. A link
   // with ?hand=N (from the game's summary page) opens the replayer on that hand.
   const want = first ? Number(new URLSearchParams(location.search).get('hand')) || null : null;
@@ -2570,6 +2574,21 @@ function firePre(h, L) {
   if (pre.kind === 'callany') go();
   else app.preTimer = setTimeout(go, PRE_PAUSE[0] + Math.random() * (PRE_PAUSE[1] - PRE_PAUSE[0]));
   return true;
+}
+
+// When your turn (or a vote) comes, a chat or HUD panel over your buttons is put away, so they are there
+// to press: on a phone both open as sheets over the bottom of the screen, and a turn under one could
+// run out unseen. What you were typing stays in the box for when the chat is opened again.
+function clearTheButtons() {
+  const btns = $$('#actions .act, #actions .rit-box button').map(rectOf).filter(shows);
+  if (!btns.length) return;
+  const over = (el) => { if (!el) return false; const r = rectOf(el); return shows(r) && btns.some((b) => meets(r, b)); };
+  if (!wideChat() && !els.drawer.classList.contains('collapsed') && over(els.drawer)) {
+    if (els.drawer.contains(document.activeElement)) document.activeElement.blur();
+    toggleLog();
+  }
+  const hud = document.querySelector('.hud-pop');
+  if (hud && over(hud)) S.closeHudPanel();
 }
 
 // draws the table again when the cards you act on are down, so your turn comes then (renderActions)
