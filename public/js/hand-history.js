@@ -433,7 +433,6 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
   // what a hand makes, named as on the table: on the run being dealt, one name a board
   const run = step.run ?? 0;
   const made = (hole) => {
-    if (runs > 1 && step.final) return '';
     const bs = Array.from({ length: bpr }, (_, k) => now[run * bpr + k] || []).filter((b) => b.length >= 3);
     if (!bs.length) return '';
     const list = bs.map((b) => { try { return bestHand(hole, b, !!game.omaha); } catch { return null; } }).filter(Boolean);

@@ -1259,7 +1259,13 @@ function renderTable(s) {
   const games = [...(t.settings.format || []).map((f) => f.game), t.settings.bombPot && t.settings.bombPot.mode !== 'off' ? t.settings.bombPot.game : null];
   const layoutN = Math.max(holeN, ...games.map((g) => GAME_TYPES[g]?.holeCount || 2));
   const unitPx = (els.area.clientWidth || 0) / (app.portrait ? 64 : 100);
-  const geo = geometry(n, app.portrait, layoutN, shown, extra, { wide: app.wide, aspect: app.aspect, unitPx });
+  // Seated, the free seats are not drawn, and the players are spaced evenly round the table in their
+  // order, however many there are: three on one side and one across would otherwise sit bunched with
+  // the rest of the table empty. Someone not seated sees every seat in its place, to pick one.
+  const drawnAt = shown.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+  const even = s.me.seated && drawnAt.length >= 2 && drawnAt.length < n;
+  const geoAll = geometry(even ? drawnAt.length : n, app.portrait, layoutN, even ? null : shown, extra, { wide: app.wide, aspect: app.aspect, unitPx });
+  const geo = even ? Array.from({ length: n }, (_, i) => { const k = drawnAt.findIndex((j) => j >= i); return geoAll[k >= 0 && drawnAt[k] === i ? k : Math.max(0, k - 1)] || geoAll[0]; }) : geoAll;
   // Dealing goes one card at a time: one to each player, starting left of the button, then the next
   // round, each card coming from the middle of the table.
   const order = h ? h.players.map((p) => p.seat).sort((a, b) => a - b) : [];
@@ -1367,10 +1373,10 @@ function renderTable(s) {
       // (your own hand keeps its name under your cards after you fold, as the board comes)
       if (!intro && seeAll && (!p.folded || p.shown || isMe) && (isMe ? prefs.handStrength || !live : true) && (isMe || !live || chances || p.shown)) {
         // One label, over the bottom of the cards only: what the hand makes on the run being dealt (with
-        // its number when it runs more than once). Once a hand run more than once is over, each runout
-        // names its winner and their hand instead.
+        // its number when it runs more than once), and once the hand is over, on the last run, so a
+        // hand that folded still shows what it would have made (each runout names its winner as well).
         const runsN = runCount(h);
-        const name = runsN > 1 && h.phase === 'done' ? '' : madeHand(h, p.hole, runsN > 1);
+        const name = madeHand(h, p.hole, runsN > 1);
         // two boards: both hands, on two lines where one would reach over a box (fitLabels)
         const parts = name.split(' / ').map((x) => `<span>${esc(x)}</span>`);
         if (name) extra += `<span class="made n${count}">${runsN > 1 ? `<i>#${shownRun(h).r + 1}</i>` : ''}${parts.join('<span class="sep"> / </span>')}</span>`;

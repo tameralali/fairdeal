@@ -128,7 +128,8 @@ export function buildReplay(rec, fmt = (a) => String(a)) {
   street = 'done';
   shown = Math.max(shown, boards[0]?.length || 0);
   steps.push({
-    text: resultText(rec, fmt), street, cuts: cuts(true), pot: (res.pots || []).reduce((s, p) => s + p.amount, 0), actor: null, final: true,
+    // (on the last run, so each hand's label names what it made there, a folded one included)
+    text: resultText(rec, fmt), street, cuts: cuts(true), pot: (res.pots || []).reduce((s, p) => s + p.amount, 0), actor: null, final: true, run: Math.max(0, runs - 1),
     players: ps.map((p) => ({ ...p })), winners: [...won.keys()].map((id) => byId.get(id)?.seat).filter((x) => x !== undefined),
   });
   return { steps, boards, bpr, runs };
