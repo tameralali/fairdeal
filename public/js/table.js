@@ -3017,7 +3017,52 @@ function appendLog(entries) {
 
 // ---------- sound ----------
 // ---------- events ----------
+// A press whose button is drawn again before it is let go gets no click from the browser at all, and
+// the table is drawn again whenever anything happens at it (about once a second while others play),
+// so about one click in ten on a waiting button (Check/Fold, I'm back, a seat's stats) was lost. The
+// press is noted, and let go over the same button as drawn now (the same kind of button, by its data),
+// with no click of the browser's own, it is clicked then. A button that changed under the press is a
+// different one, so that click is still not taken (as with the half second after the buttons change).
+const PRESSABLE = 'button, [data-stats], [data-player], [data-show-card], [data-replay]';
+const pressKey = (el) => `${el.tagName}#${el.id}|${Object.entries(el.dataset).sort().map(([k, v]) => `${k}=${v}`).join('&')}`;
+function bindPressRescue() {
+  let press = null;
+  let rescued = null;
+  document.addEventListener('pointerdown', (e) => {
+    press = null;
+    if (e.button !== 0 || !e.isPrimary) return;
+    const el = e.target.closest?.(PRESSABLE);
+    // (the raise steps go on the press itself; dialogs draw their own)
+    if (!el || el.closest('dialog, .hud-pop') || el.matches('[data-step]') || (!el.id && !Object.keys(el.dataset).length)) return;
+    press = { el, key: pressKey(el), at: Date.now(), clicked: false };
+  }, true);
+  document.addEventListener('pointercancel', () => { press = null; }, true);
+  document.addEventListener('click', (e) => {
+    if (press) press.clicked = true;
+    // the browser's own click coming after one already made for it (a tap's click can come late)
+    if (rescued && e.isTrusted && Date.now() - rescued.at < 800) {
+      const el = e.target.closest?.(PRESSABLE);
+      const twin = el && pressKey(el) === rescued.key;
+      rescued = null;
+      if (twin) { e.stopImmediatePropagation(); e.preventDefault(); }
+    }
+  }, true);
+  document.addEventListener('pointerup', (e) => {
+    const p = press;
+    if (!p || p.el.isConnected || Date.now() - p.at > 2000) return;
+    setTimeout(() => {
+      if (press === p) press = null;
+      if (p.clicked) return;
+      const now = document.elementFromPoint(e.clientX, e.clientY)?.closest(PRESSABLE);
+      if (!now || now.disabled || pressKey(now) !== p.key) return;
+      rescued = { key: p.key, at: Date.now() };
+      now.click();
+    }, 0);
+  }, true);
+}
+
 function bindEvents() {
+  bindPressRescue();
   document.addEventListener('click', async (e) => {
     const sit = e.target.closest('[data-sit]');
     if (sit) return D.seatDialog(Number(sit.dataset.sit));
