@@ -59,7 +59,19 @@ export function spread(weights, a, b, band = 0) {
 }
 
 // extra: more room to keep around the board, in units (upright, for the list of runs under it)
-export function geometry(n, portrait, holeN, shown = null, extra = 0, { wide: wideOn = false, aspect = null, unitPx = 0 } = {}) {
+// (The table is drawn again on every change, mostly with the same seats: the last few layouts are kept.
+// What comes back is only read, never changed.)
+const LAID = new Map();
+export function geometry(n, portrait, holeN, shown = null, extra = 0, opts = {}) {
+  const key = JSON.stringify([n, portrait, holeN, shown, extra, opts.wide || false, opts.aspect || null, opts.unitPx || 0]);
+  const had = LAID.get(key);
+  if (had) return had;
+  const out = layout(n, portrait, holeN, shown, extra, opts);
+  LAID.set(key, out);
+  if (LAID.size > 12) LAID.delete(LAID.keys().next().value);
+  return out;
+}
+function layout(n, portrait, holeN, shown = null, extra = 0, { wide: wideOn = false, aspect = null, unitPx = 0 } = {}) {
   const wide = !portrait && !!wideOn;
   const z = portrait ? SIZES.port : wide ? SIZES.wide : SIZES.land;
   const P = portrait
@@ -84,6 +96,24 @@ export function geometry(n, portrait, holeN, shown = null, extra = 0, { wide: wi
   // how far from the top or bottom a box has to be for a chat bubble to fit beyond it
   const room = (4.6 + P.boxh / 2) * uy + 0.5;
   const R = { x: (F.rx / ux) * 0.84, y: (F.ry / uy) * 0.84 };
+  // How large the board could be drawn with a bet at r, roughly (fitBoard works it out on the page):
+  // the board at full size about the middle of the table, as on a wide screen.
+  const Z = wide ? { x: 50, y: 46.5 / uy, l: -24.6, r: 24.6, t: -3.2, b: 7.9 } : null;
+  const boardRoom = (r) => {
+    if (!Z) return 1;
+    const l = r.l - 0.9 - Z.x, rr = r.r + 0.9 - Z.x, t = r.t - 0.9 - Z.y, b = r.b + 0.9 - Z.y;
+    if (rr <= Z.l || l >= Z.r || b <= Z.t || t >= Z.b) return 1;
+    const tx = l >= 0 ? l / Z.r : rr <= 0 ? rr / Z.l : 0;
+    const ty = t >= 0 ? t / Z.b : b <= 0 ? b / Z.t : 0;
+    return Math.max(tx, ty);
+  };
+  // whether a bet at r is all on the felt, inside the rail (the pill's ends and the corners of its sides)
+  const E = { x: F.cx / ux, y: F.cy / uy, rx: F.rx / ux - 1.3, ry: F.ry / uy - 1.3 };
+  const inFelt = (x, y) => ((x - E.x) / E.rx) ** 2 + ((y - E.y) / E.ry) ** 2 <= 1;
+  const onFelt = (r) => {
+    const h = (r.b - r.t) / 2, y = (r.t + r.b) / 2;
+    return inFelt(r.l, y) && inFelt(r.r, y) && [r.l + h, r.r - h].every((x) => inFelt(x, r.t) && inFelt(x, r.b));
+  };
   // With many seats there is not room for them all above and below the board: then the band narrows,
   // step by step, until no two boxes meet, and the board gets smaller instead (fitBoard).
   // (w: each seat's share of the edge; tl: the height a seat takes, in units)
@@ -152,9 +182,9 @@ export function geometry(n, portrait, holeN, shown = null, extra = 0, { wide: wi
   const base = meets(place(0));
   for (const f of [1, 0.7, 0.45, 0.2]) {
     const out = place(band * f);
-    if (meets(out) <= base) return out;
+    if (meets(out) <= base) return roomier(out);
   }
-  return place(0);
+  return roomier(place(0));
 
   function seatsAt(angles, dx = null) { return weights.map((wt, i) => {
     const t = angles[i];
@@ -210,24 +240,68 @@ export function geometry(n, portrait, holeN, shown = null, extra = 0, { wide: wi
       edge: S.x - bw / 2 - over < 7,
       bx: B.x * ux, by: B.y * uy,
       upper: sn < -0.25,
+      sn,
       // a chat bubble goes on the outside of the box when there is room for it there
       bubbleIn: sn < -0.25 ? y < room : y > 100 - room,
       plate: { l: S.x - bw / 2 - 0.4, r: S.x + bw / 2 + 0.4, t: S.y - (me ? P.myBoxh : P.boxh) / 2 - 0.3, b: S.y + (me ? P.myBoxh : P.boxh) / 2 + 0.3 },
     };
   }); }
 
+  // The places just over (or under, for a seat above the middle) a seat's own box, along it, that are
+  // on the felt and not blocked: the one that leaves the board the most room (better than least), as
+  // near to `to` as can be. Where the seat's chat bubble comes up on that side of its box (bubbleIn),
+  // the bet keeps beyond the bubble.
+  function slide(s, blocked, to, least) {
+    const h = P.pill[1] / 2;
+    const bub = s.bubbleIn ? 4.1 : 0;
+    let best = null;
+    for (let j = 0; j < 4; j++) {
+      const y = s.sn > 0 ? Math.min(s.reach.t - 0.6, s.plate.t - bub) - h - j * 0.8 : Math.max(s.reach.b + 0.6, s.plate.b + bub) + h + j * 0.8;
+      for (let x = s.box.l - 4; x <= s.box.r + 4; x += 1) {
+        const r = { l: x - P.pill[0] / 2, r: x + P.pill[0] / 2, t: y - h, b: y + h };
+        const k = boardRoom(r);
+        if (k <= least + 0.02 || blocked(r) || !onFelt(r)) continue;
+        const d = Math.hypot(x - to.x, y - to.y);
+        if (!best || k > best.k + 0.01 || (k > best.k - 0.01 && d < best.d)) best = { k, d, at: { B: { x, y }, r } };
+      }
+    }
+    return best && best.at;
+  }
+
+  // The clear place on the felt nearest to `from`, in rings round it, as the drawn table would move a
+  // bet that meets something (fitBets): of the first ring with any, the one nearest the player's box.
+  function nearest(s, blocked, from) {
+    const ox = (s.plate.l + s.plate.r) / 2, oy = (s.plate.t + s.plate.b) / 2;
+    const w = P.pill[0] / 2, h = P.pill[1] / 2;
+    for (let d = 0.3; d <= 14; d += 0.3) {
+      let best = null;
+      const n = Math.max(24, Math.ceil((2 * Math.PI * d) / 0.6));
+      for (let k = 0; k < n; k++) {
+        const th = (k / n) * 2 * Math.PI;
+        const x = from.x + d * Math.cos(th), y = from.y + d * Math.sin(th);
+        const r = { l: x - w, r: x + w, t: y - h, b: y + h };
+        if (blocked(r) || !onFelt(r)) continue;
+        const near = Math.hypot(x - ox, y - oy);
+        if (!best || near < best.near) best = { near, at: { B: { x, y }, r } };
+      }
+      if (best) return best.at;
+    }
+    return null;
+  }
+
   // Each bet takes the first of its places that is clear of its own box, of every other player and of
-  // the bets already placed; failing that, it moves on toward the middle until it is clear of them.
+  // the bets already placed; failing that, it moves on toward the middle until it is clear of them, or
+  // (on a wide screen) to the nearest place that is.
+  // (With none clear the drawn table moves it: fitBets.)
   function clearBets(list) {
-    const placed = [];
+    const placed = new Map();
     const pill = (ray, k) => {
       const B = { x: ray.S.x + ray.d.x * k, y: ray.S.y + ray.d.y * k };
       return { B, r: { l: B.x - P.pill[0] / 2, r: B.x + P.pill[0] / 2, t: B.y - P.pill[1] / 2, b: B.y + P.pill[1] / 2 } };
     };
     list.forEach((s, i) => {
       if (!seen(i)) return;
-      const blocked = (r) => hit(r, s.reach) || hit(r, s.plate) || placed.some((q) => hit(r, q))
-        || list.some((o, j) => j !== i && seen(j) && (hit(r, o.reach) || hit(r, o.plate)));
+      const blocked = blockedBy(list, placed, s, i);
       let pick = null;
       for (const ray of s.rays) { const at = pill(ray, ray.dist); if (!blocked(at.r)) { pick = at; break; } }
       for (const ray of s.rays) {
@@ -237,49 +311,107 @@ export function geometry(n, portrait, holeN, shown = null, extra = 0, { wide: wi
         while (k < ray.len * 0.8 && blocked(at.r)) { k += 0.4; at = pill(ray, k); }
         if (!blocked(at.r)) pick = at;
       }
+      if (!pick && wide) pick = nearest(s, blocked, pill(s.rays[0], s.rays[0].dist).B);
       if (!pick) pick = pill(s.rays[0], s.rays[0].dist);
-      s.bet = pick.r;
-      s.bx = pick.B.x * ux;
-      s.by = pick.B.y * uy;
-      placed.push(pick.r);
+      put(s, pick, placed, i);
     });
+    return list;
+  }
+  function blockedBy(list, placed, s, i) {
+    return (r) => hit(r, s.reach) || hit(r, s.plate) || [...placed].some(([j, q]) => j !== i && hit(r, q))
+      || list.some((o, j) => j !== i && seen(j) && (hit(r, o.reach) || hit(r, o.plate)));
+  }
+  function put(s, at, placed, i) {
+    s.bet = at.r;
+    s.bx = at.B.x * ux;
+    s.by = at.B.y * uy;
+    placed.set(i, at.r);
+  }
+
+  // Then, on a wide screen, a bet up or down the side that holds the board in moves where it would
+  // leave the board more room, if it can: along its box (slide), all on the felt and clear of
+  // everything else, as little from where it was as will do. (Done once, for the seats as they are
+  // laid out in the end.)
+  function roomier(list) {
+    if (!Z) return list;
+    const placed = new Map(list.map((s, i) => [i, s.bet]).filter(([i]) => seen(i)));
+    for (let round = 0; round < 2; round++) {
+      let moved = false;
+      // the bets that hold the board in most first
+      const order = list.map((s, i) => i).filter((i) => seen(i) && Math.abs(list[i].sn) > 0.25)
+        .map((i) => ({ i, m: boardRoom(list[i].bet) })).filter((x) => x.m < 1).sort((a, b) => a.m - b.m);
+      for (const { i, m } of order) {
+        const s = list[i];
+        const at = slide(s, blockedBy(list, placed, s, i), { x: (s.bet.l + s.bet.r) / 2, y: (s.bet.t + s.bet.b) / 2 }, m);
+        if (at) { put(s, at, placed, i); moved = true; }
+      }
+      if (!moved) break;
+    }
     return list;
   }
 }
 
-// How small the middle of the table (--bk) has to be drawn so the board keeps clear of every box and bet
-// in boxes (in units). Everything in the middle scales about the middle's own centre, which stays put;
-// so take the board at full size relative to that centre and find the largest scale that keeps it clear.
-// (Upright the seats keep above and below the board instead, and a smaller board would be too small.)
-export function boardFit({ area, center, boxes, portrait = false, bk = 1, tags = false }) {
+// How small the middle of the table (--bk) has to be drawn so the board, and the pot over it, keep clear
+// of every box and bet in boxes (in units). Everything in the middle scales about the middle's own centre:
+// so take what is there at full size relative to that centre and find the largest scale that keeps it
+// clear. (Upright the seats keep above and below the board instead, and a smaller board would be too small.)
+// The middle can also be moved up or down a little (by, in units, as it is drawn now): with shift, the
+// place that lets it be largest is found as well, and { t, by } comes back. The board sits low in the
+// middle, under the pot, so held still it meets the bets below it long before those above; moved up a
+// touch it can be drawn larger.
+export function boardFit({ area, center, boxes, portrait = false, bk = 1, by = 0, tags = false, shift = false }) {
   const b = center && center.querySelector('.boards');
-  let t = 1;
-  if (b && boxes && boxes.length && !portrait) {
-    const A = area.getBoundingClientRect();
-    const u = A.width / 100;
-    // with tags, the board and the tags beside a hand run more than once, which reach out to its left
-    // (asked for only when they would reach a seat as the board is)
-    let B = b.getBoundingClientRect();
-    if (tags) for (const el of b.querySelectorAll('.rtags .rtag')) {
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) continue;
-      B = { left: Math.min(B.left, r.left), right: Math.max(B.right, r.right), top: Math.min(B.top, r.top), bottom: Math.max(B.bottom, r.bottom), width: 1 };
-    }
-    const K = center.getBoundingClientRect();
-    if (B.width && u) {
-      const kx = (K.left + K.right) / 2, ky = (K.top + K.bottom) / 2;
-      const L0 = (B.left - kx) / bk, R0 = (B.right - kx) / bk, T0 = (B.top - ky) / bk, B0 = (B.bottom - ky) / bk;
-      const pad = 0.9 * u;
-      for (const r of boxes) {
-        const rl = r.l * u - pad + A.left - kx, rr = r.r * u + pad + A.left - kx;
-        const rt = r.t * u - pad + A.top - ky, rb = r.b * u + pad + A.top - ky;
-        if (rr <= L0 || rl >= R0 || rb <= T0 || rt >= B0) continue;
-        // how far the board can grow before it meets this box, across or up and down
-        const tx = rl >= 0 ? (R0 > 0 ? rl / R0 : 1) : rr <= 0 ? (L0 < 0 ? rr / L0 : 1) : 0;
-        const ty = rt >= 0 ? (B0 > 0 ? rt / B0 : 1) : rb <= 0 ? (T0 < 0 ? rb / T0 : 1) : 0;
-        t = Math.min(t, Math.max(tx, ty));
-      }
-    }
+  const done = (t, y) => { const k = Math.max(0.6, Math.min(1, t)); return shift ? { t: k, by: y } : k; };
+  if (!b || !boxes || !boxes.length || portrait) return done(1, 0);
+  const A = area.getBoundingClientRect();
+  const u = A.width / 100;
+  // with tags, the board and the tags beside a hand run more than once, which reach out to its left
+  // (asked for only when they would reach a seat as the board is)
+  let B = b.getBoundingClientRect();
+  if (tags) for (const el of b.querySelectorAll('.rtags .rtag')) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    B = { left: Math.min(B.left, r.left), right: Math.max(B.right, r.right), top: Math.min(B.top, r.top), bottom: Math.max(B.bottom, r.bottom), width: 1 };
   }
-  return Math.max(0.6, Math.min(1, t));
+  const K = center.getBoundingClientRect();
+  if (!B.width || !u) return done(1, by);
+  const kx = (K.left + K.right) / 2, ky = (K.top + K.bottom) / 2;
+  // each part at full size, from the middle's centre: the board; the pot, with room over it for the
+  // total of the bets still out (there or not, so the board keeps one size through the hand)
+  const at = (r, up = 0) => ({ l: (r.left - kx) / bk, r: (r.right - kx) / bk, t: (r.top - up - ky) / bk, b: (r.bottom - ky) / bk });
+  const parts = [at(B)];
+  const pot = center.querySelector('.pot');
+  const P = pot && pot.getBoundingClientRect();
+  if (P && P.width && P.height) {
+    const tot = pot.querySelector('.total');
+    const T = tot && tot.getBoundingClientRect();
+    const up = T && T.height ? Math.max(0, P.top - T.top) : P.height * 0.62;
+    parts.push(at(P, up));
+  }
+  const pad = 0.9 * u;
+  // the boxes from the middle's centre as it would be not moved at all
+  const y0 = ky - by * u;
+  const rs = boxes.map((r) => ({ l: r.l * u - pad + A.left - kx, r: r.r * u + pad + A.left - kx, t: r.t * u - pad + A.top - y0, b: r.b * u + pad + A.top - y0 }));
+  // the largest scale with the middle moved down by s (px)
+  const fit = (s) => {
+    let t = 1;
+    for (const q of parts) for (const r of rs) {
+      const rt = r.t - s, rb = r.b - s;
+      if (r.r <= q.l || r.l >= q.r || rb <= q.t || rt >= q.b) continue;
+      // how far it can grow before it meets this box, across or up and down
+      const tx = r.l >= 0 ? (q.r > 0 ? r.l / q.r : 1) : r.r <= 0 ? (q.l < 0 ? r.r / q.l : 1) : 0;
+      const ty = rt >= 0 ? (q.b > 0 ? rt / q.b : 1) : rb <= 0 ? (q.t < 0 ? rb / q.t : 1) : 0;
+      t = Math.min(t, Math.max(tx, ty));
+    }
+    return t;
+  };
+  if (!shift) return done(fit(by * u), by);
+  // moved by up to a third of the board's height either way, the least that gets the most
+  const H = parts[0].b - parts[0].t;
+  let best = { t: fit(0), s: 0 };
+  for (let i = 1; i <= 24; i++) for (const s of [(-i * H) / 72, (i * H) / 72]) {
+    const t = fit(s);
+    if (t > best.t + 0.002) best = { t, s };
+  }
+  return done(best.t, best.s / u);
 }

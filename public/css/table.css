@@ -578,6 +578,13 @@ button.tb-clock:hover { border-color: var(--line); }
 
 /* run more than once: who won each run, beside its board */
 .boards .run .rwin { display: block; margin-top: .3em; color: #fff; font-weight: 900; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+/* in the replayer: what won the run under its winner, and each one's chance while its cards come */
+.boards .run .rhand { display: block; margin-top: .25em; font-weight: 600; color: rgb(235 235 245 / .7); text-align: right; }
+.boards .run .rodds { display: flex; flex-direction: column; align-items: flex-end; gap: .22em; margin-top: .3em; }
+.boards .run .rodds > span { color: rgb(235 235 245 / .7); font-variant-numeric: tabular-nums; }
+.boards .run .rodds b { font-weight: 700; color: rgb(255 255 255 / .85); }
+.boards .run .rodds .up, .boards .run .rodds .up b { color: #4cd964; }
+.boards .run .rodds .down, .boards .run .rodds .down b { color: #ff7a6e; }
 
 /* calling 30, announced across the top of the table */
 .announce {

@@ -1432,6 +1432,28 @@ export class Table {
     this.broadcast();
   }
 
+  // One hand for a link anyone can open, signed in or not (index.js, /h/:token): as the player who
+  // shared it saw it, their own cards and any that were shown, and nothing that could tell the rest: no
+  // deck or seeds, no dealing order, no names of hands that were not shown, no log.
+  sharedRecord(handNumber, byId) {
+    const rec = this.getRecords().find((x) => x.handNumber === Number(handNumber));
+    if (!rec) fail('That hand is not there any more');
+    const holes = {};
+    for (const p of rec.players) {
+      const all = rec.dealt?.holes?.[p.seat];
+      if (!all) continue;
+      const shown = p.shown ? all.map((_, i) => i) : p.showIdx || [];
+      if (p.userId === byId || p.shown) holes[p.seat] = all;
+      else if (shown.length) holes[p.seat] = all.map((c, i) => (shown.includes(i) ? c : null));
+    }
+    const d = rec.dealt || {};
+    const out = structuredClone({ ...rec, fairness: null, log: undefined });
+    out.dealt = { boards: d.boards, boardsPerRun: d.boardsPerRun, holeCount: d.holeCount, runCount: d.runCount, sharedCount: d.sharedCount, holes };
+    if (out.results) delete out.results.handNames;
+    out.revealed = false;
+    return out;
+  }
+
   publicRecord(rec, viewerId) {
     const out = structuredClone(rec);
     const shownBy = {};

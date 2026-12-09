@@ -270,7 +270,7 @@
 
 /* ---------- middle of the table ---------- */
 :where(.table-area) .center {
-  position: absolute; left: 50%; top: 47.5%; transform: translate(-50%, -50%);
+  position: absolute; left: 50%; top: 47.5%; transform: translate(-50%, calc(-50% + var(--au) * var(--by, 0)));
   display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .9); z-index: 1; width: 64%;
 }
 .table-area.portrait .center { top: 48%; width: 72%; }

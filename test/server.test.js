@@ -371,7 +371,7 @@ test('seeds stay hidden until the game ends when the reveal policy is per sessio
   bots.forEach((x) => x.close());
 });
 
-test('folded cards stay hidden for good: every hand checks out, nobody sees another player\'s folded cards', { timeout: 150000 }, async () => {
+test('folded cards stay hidden for good: every hand checks out, nobody sees another player\'s folded cards, a shared hand included', { timeout: 150000 }, async () => {
   const auths = [await admin('Host', { fund: 1000000 }), await member('Bea', null, { fund: 1000000 }), await member('Cy', null, { fund: 1000000 })];
   const { id } = await call('POST', '/api/tables', {
     settings: {
@@ -452,6 +452,30 @@ test('folded cards stay hidden for good: every hand checks out, nobody sees anot
   // the show is written down, so it is there after a restart too
   const reread = srv.store.readHands(id).find((r) => r.handNumber === shownRec.handNumber);
   assert.deepEqual(reread.players.find((p) => p.userId === bots[1].userId).showIdx, [1]);
+  // Cy shares that hand by link: anyone can watch it without signing in, with the cards Cy could see
+  // (Cy's own and the ones shown, Bea's one card), and nothing else: no seed, no folded cards
+  const { url: link } = await call('POST', `/api/tables/${id}/hands/${shownRec.handNumber}/share`, {}, bots[2].token);
+  assert.match(link, /^\/h\/[\w-]{16}$/);
+  assert.equal((await call('POST', `/api/tables/${id}/hands/${shownRec.handNumber}/share`, {}, bots[2].token)).url, link, 'the same hand shared again: the same link');
+  const pub = await call('GET', `/api/shared/${link.slice(3)}`);
+  assert.equal(pub.record.handNumber, shownRec.handNumber);
+  assert.equal(pub.by.id, bots[2].userId);
+  assert.equal(pub.record.fairness, null);
+  const ptext = JSON.stringify(pub);
+  assert.ok(!ptext.includes(shownRec.fairness.serverSeed), 'no seed in a shared hand');
+  for (const p of shownRec.players) {
+    const all = shownRec.dealt.holes[p.seat];
+    const got = pub.record.dealt.holes[p.seat];
+    if (p.userId === bots[2].userId || p.shown) { assert.deepEqual(got, all, `${p.name}'s cards, as Cy saw them`); continue; }
+    const shown = p.showIdx || [];
+    all.forEach((c, k) => {
+      if (shown.includes(k)) { assert.equal(got[k], c); return; }
+      assert.equal(got?.[k] ?? null, null);
+      assert.ok(!ptext.includes(`"${c}"`), `${p.name}'s ${c} stays out of the shared hand`);
+    });
+  }
+  await assert.rejects(call('GET', '/api/shared/no-such-link'), /does not lead to a hand/);
+  await assert.rejects(call('POST', `/api/tables/${id}/hands/${shownRec.handNumber}/share`, {}), 'signed out, no link');
   // bomb pots every 4 hands at the latest, and random ones in between (checked from the opened key)
   let since = 0;
   for (const r of recs) { if (r.isBomb) since = 0; else { since++; assert.ok(since < 4, 'a bomb pot at least every 4 hands'); } }

@@ -1,6 +1,6 @@
 import { api, ensureIdentity } from './api.js';
 import { esc, $, $$, toast, clock, dialog } from './ui.js';
-import { cardHTML, backHTML, slotHTML, prefs, savePrefs, applyPrefs, suitText, shortHandName, rankLabel, SUIT } from './cards.js';
+import { cardHTML, backHTML, slotHTML, prefs, savePrefs, applyPrefs, suitText, shortHandName, rankLabel, SUIT, pctText, eqTone } from './cards.js';
 import { equity, oddsKey } from '/shared/equity.js';
 import { playSound, unlockSound } from './sounds.js';
 import { sealSVG } from './seal.js';
@@ -1060,9 +1060,6 @@ function runsInfo(h, wins) {
   });
 }
 
-const pctText = (ch) => { const n = Math.round(ch); return `${n === 0 && ch > 0 ? '<1' : n === 100 && ch < 100 ? '>99' : n}%`; };
-// odds over 50% are green, under 50% red, an even 50% neither
-const eqTone = (ch) => { const n = Math.round(ch); return n > 50 ? 'up' : n < 50 ? 'down' : 'even'; };
 
 // Once a run's cards are all down, each player's share of it as a percent: 100 for its one winner,
 // split between ties, and half a share for each board when there are two.
@@ -1670,21 +1667,31 @@ function atRest(fn) {
 // Some of what is in the middle stops shrinking at its smallest size (the pot's figures), so a size
 // worked out from the board as drawn at one scale is a little off at another: it is worked out again
 // at the new size until it settles, so the board comes out the same whatever size it was before.
+// It may be moved up or down a little too (--by), wherever that lets it be drawn larger.
 function fitBoard() {
   const c = els.center;
-  const set = (t) => { if (t >= 1) c.style.removeProperty('--bk'); else c.style.setProperty('--bk', t.toFixed(3)); };
+  const set = (t, y) => {
+    if (t >= 1) c.style.removeProperty('--bk'); else c.style.setProperty('--bk', t.toFixed(3));
+    if (Math.abs(y) < 0.05) c.style.removeProperty('--by'); else c.style.setProperty('--by', y.toFixed(2));
+  };
   const was = app.bk || 1;
+  const wasY = app.by || 0;
   let bk = was;
-  let t = was;
+  let by = wasY;
+  let got = { t: was, by: wasY };
   for (let i = 0; i < 4; i++) {
-    t = boardFit({ area: els.area, center: c, boxes: app.boxes, portrait: app.portrait, bk });
-    if (Math.abs(t - bk) <= 0.003) break;
-    bk = t;
-    set(bk);
+    got = boardFit({ area: els.area, center: c, boxes: app.boxes, portrait: app.portrait, bk, by, shift: true });
+    if (Math.abs(got.t - bk) <= 0.003 && Math.abs(got.by - by) <= 0.1) break;
+    bk = got.t;
+    by = got.by;
+    set(bk, by);
   }
   // a change of a hair is left alone, so the board does not twitch
-  if (Math.abs(t - was) > 0.012 || (t === 1 && was !== 1)) app.bk = t;
-  set(app.bk || 1);
+  if (Math.abs(got.t - was) > 0.012 || (got.t === 1 && was !== 1) || Math.abs(got.by - wasY) > 0.25) {
+    app.bk = got.t;
+    app.by = got.by;
+  }
+  set(app.bk || 1, app.by || 0);
 }
 
 const rectOf = (el) => el.getBoundingClientRect();
@@ -1900,6 +1907,14 @@ function fitBubbles() {
     const side = b.classList.contains('in') ? 'in' : 'out';
     const ways = [];
     for (const at of [side, side === 'in' ? 'out' : 'in']) for (const f of [0, -0.3, -0.6, 0.25, 0.5]) ways.push({ at, f, g: 0 });
+    // then each side again a little closer to the box, into the gap kept between them (its pointer
+    // touching the box), where that clears a bet or a neighbour just beyond it
+    const u = parseFloat(getComputedStyle(els.area).getPropertyValue('--au')) || 10;
+    const upper = own.classList.contains('upper');
+    for (const at of [side, side === 'in' ? 'out' : 'in']) {
+      const below = upper ? at === 'in' : at === 'out';
+      for (const f of [0, -0.3, 0.25]) ways.push({ at, f, g: ((below ? -1 : 1) * 0.6 * u) / h });
+    }
     // beside the box: toward the middle of the table first, then the outside, level with it or a
     // little higher or lower
     for (const by of [toward, toward === 'r' ? 'l' : 'r']) for (const g of [0, -0.35, 0.35]) ways.push({ at: 'by', side: by, f: 0, g });

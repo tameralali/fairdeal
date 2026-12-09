@@ -94,6 +94,11 @@ export function backHTML(cls = '', style = '') {
   return `<span class="card back ${cls}" role="img" aria-label="face-down card"${style ? ` style="${style}"` : ''}></span>`;
 }
 
+// A chance of winning as the table writes it (under 1% and over 99% kept apart from 0 and 100), and
+// its colour: over 50% green, under 50% red, an even 50% neither. (The table and the replayer.)
+export const pctText = (ch) => { const n = Math.round(ch); return `${n === 0 && ch > 0 ? '<1' : n === 100 && ch < 100 ? '>99' : n}%`; };
+export const eqTone = (ch) => { const n = Math.round(ch); return n > 50 ? 'up' : n < 50 ? 'down' : 'even'; };
+
 // What a hand makes, short, the way it is labelled on the table: "Two pair (5,4)", "Flush".
 const R1 = { 14: 'A', 13: 'K', 12: 'Q', 11: 'J', 10: '10' };
 const rk = (v) => R1[v] || String(v);

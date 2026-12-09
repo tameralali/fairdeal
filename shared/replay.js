@@ -132,6 +132,13 @@ export function buildReplay(rec, fmt = (a) => String(a)) {
     text: resultText(rec, fmt), street, cuts: cuts(true), pot: (res.pots || []).reduce((s, p) => s + p.amount, 0), actor: null, final: true, run: Math.max(0, runs - 1),
     players: ps.map((p) => ({ ...p })), winners: [...won.keys()].map((id) => byId.get(id)?.seat).filter((x) => x !== undefined),
   });
+  // runout: from the last action on, when the betting was over before the board was (everyone left
+  // all in) and cards came after it, the steps over which the table showed each one's odds
+  const lastAct = steps.reduce((k, st, i) => (st.actor !== null ? i : k), 0);
+  const count = (st) => st.cuts.reduce((a, b) => a + b, 0);
+  if (!res.uncontested && steps.slice(lastAct + 1, -1).some((st) => count(st) > count(steps[lastAct]))) {
+    for (let i = lastAct; i < steps.length; i++) steps[i].runout = true;
+  }
   return { steps, boards, bpr, runs };
 }
 

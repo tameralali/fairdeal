@@ -1,6 +1,7 @@
 // HTTP + Socket.io server.
 import express from 'express';
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -125,6 +126,8 @@ export function createServer({ dataDir = process.env.DATA_DIR || path.join(ROOT,
   app.get('/hands/:id', page('hands.html'));
   app.get(['/club/:id', '/join/:code', '/invite/:token', '/reset/:token', '/admin', '/fair', '/g/:id'], page('index.html'));
   app.get('/verify', page('verify.html'));
+  // a shared hand, open to anyone with its link (no sign-in)
+  app.get('/h/:token', page('hand.html'));
   app.use('/shared', express.static(path.join(ROOT, 'shared'), { cacheControl: false, setHeaders: files.headers }));
   app.use(express.static(path.join(ROOT, 'public'), { extensions: ['html'], index: false, cacheControl: false, setHeaders: files.headers }));
   app.get('/healthz', (req, res) => res.json({ ok: true }));
@@ -320,6 +323,30 @@ export function createServer({ dataDir = process.env.DATA_DIR || path.join(ROOT,
   }));
   app.get('/api/tables/:id/hands', api((req, user) => ({ hands: viewTable(req, user).handList(user.id) })));
   app.get('/api/tables/:id/hands/:n', api((req, user) => ({ record: viewTable(req, user).getRecord(req.params.n, user.id) })));
+  app.get('/api/shared/:token', api((req) => {
+    const s = (store.data.shares || {})[req.params.token];
+    if (!s) throw Object.assign(new Error('This link does not lead to a hand'), { status: 404 });
+    let t = null;
+    try { t = tables.get(s.t); } catch { /* the game is gone */ }
+    if (!t) throw Object.assign(new Error('That hand is not there any more'), { status: 404 });
+    const record = t.sharedRecord(s.n, s.by);
+    return { record, table: { name: t.name, felt: t.settings.feltColor || null }, by: { id: s.by, name: tables.nameOf(s.by) } };
+  }, { needUser: false }));
+  // One hand shared by link: anyone with the link can watch that hand, without signing in, as the player
+  // who shared it saw it (sharedRecord). Sharing the same hand again gives the same link.
+  app.post('/api/tables/:id/hands/:n/share', api((req, user) => {
+    const t = viewTable(req, user);
+    const n = Number(req.params.n);
+    t.getRecord(n, user.id); // the hand is there and this player may see it
+    const shares = (store.data.shares ||= {});
+    let token = Object.keys(shares).find((k) => shares[k].t === t.id && shares[k].n === n && shares[k].by === user.id);
+    if (!token) {
+      token = randomBytes(12).toString('base64url');
+      shares[token] = { t: t.id, n, by: user.id, at: Date.now() };
+      store.save();
+    }
+    return { url: `/h/${token}` };
+  }));
   app.get('/api/tables/:id/hands.json', api((req, user, res) => {
     const t = viewTable(req, user);
     const recs = t.getRecords().map((r) => t.publicRecord(r, user.id));
