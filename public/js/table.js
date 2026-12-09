@@ -1286,7 +1286,16 @@ function renderTable(s) {
   if (h) { const k = order.findIndex((st) => st > h.buttonSeat); if (k > 0) order.push(...order.splice(0, k)); }
   const step = order.length ? Math.max(45, Math.min(110, 1800 / (order.length * holeN))) : 0;
   const intro = h && app.bombIntro?.hand === h.number ? Math.max(0, app.bombIntro.until - Date.now()) : 0;
-  const dealAt = (seat, i) => intro + Math.round((i * order.length + Math.max(0, order.indexOf(seat))) * step);
+  // Spaced again (someone sat down or left, so from the next hand), the players glide to their new
+  // places rather than jumping there, and the cards are dealt as they arrive (glideSeats)
+  const lay = { rot: rot0, n, at: even ? drawnAt.join(',') : '', w: els.area.clientWidth, h: els.area.clientHeight };
+  const lay0 = app.lay;
+  app.lay = lay;
+  if (lay0 && lay0.at !== lay.at && lay0.rot === lay.rot && lay0.n === lay.n && lay0.w === lay.w && lay0.h === lay.h && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    app.glide = { at: Date.now(), old: seatSpots(), from: null };
+  }
+  const glideWait = app.glide ? Math.max(0, app.glide.at + GLIDE_MS * 0.7 - Date.now()) : 0;
+  const dealAt = (seat, i) => Math.max(intro, glideWait) + Math.round((i * order.length + Math.max(0, order.indexOf(seat))) * step);
   const AW = els.area.clientWidth;
   const AH = els.area.clientHeight;
   app.dealt = [];
@@ -1457,6 +1466,7 @@ function renderTable(s) {
   chips += moveChips(h, R, betsNow, seatAt, AW, AH);
   els.seats.innerHTML = seats;
   els.chips.innerHTML = chips;
+  if (app.glide) glideSeats();
   VC.paintVoice();
   els.center.innerHTML = centerHTML(s, R);
   fitAll();
@@ -1545,6 +1555,44 @@ function clearOfInfo() {
 
 // After each drawing, and when the window changes size: the board as big as the seats allow, then
 // everything placed round it kept clear of everything else, in this order.
+// Where each player's box is on screen now (part way through a glide too), by who they are
+function seatSpots() {
+  const m = new Map();
+  for (const e of els.seats.querySelectorAll('.seat[data-uid]')) {
+    const r = e.getBoundingClientRect();
+    m.set(e.dataset.uid, [r.left + r.width / 2, r.top + r.height / 2]);
+  }
+  return m;
+}
+// The glide: each box (with its cards, button and labels) and its bet start where they were and come
+// to their new places. The table is drawn again often meanwhile, and each new drawing goes on from as
+// far into the glide as it has got. What is placed against the boxes is placed against where they are
+// going (atRest, felt.css), so nothing is fitted to a box halfway there.
+const GLIDE_MS = 420;
+function glideSeats() {
+  const g = app.glide;
+  const el = Date.now() - g.at;
+  if (el >= GLIDE_MS) { app.glide = null; return; }
+  if (!g.from) {
+    g.from = new Map();
+    for (const [uid, [x, y]] of seatSpots()) {
+      const o = g.old.get(uid);
+      if (o && Math.abs(o[0] - x) + Math.abs(o[1] - y) > 1) g.from.set(uid, [Math.round(o[0] - x), Math.round(o[1] - y)]);
+    }
+    g.old = null;
+  }
+  if (!g.from.size) { app.glide = null; return; }
+  const opts = { duration: GLIDE_MS, delay: -el, easing: 'cubic-bezier(.45, 0, .2, 1)' };
+  const glide = (e, add) => {
+    const d = g.from.get(e.dataset.uid);
+    if (!d) return;
+    try { e.animate([{ translate: `${d[0]}px ${d[1]}px` }, { translate: '0px 0px' }], add ? { ...opts, composite: 'add' } : opts); } catch { /* an older browser: it jumps */ }
+  };
+  for (const e of els.seats.querySelectorAll('.seat[data-uid]')) glide(e, false);
+  // a bet slides out from its box as the box moves (added to its own slide)
+  for (const e of els.chips.querySelectorAll('.bet[data-uid]')) glide(e, true);
+}
+
 function fitAll() {
   atRest(() => {
     fitBoard();
