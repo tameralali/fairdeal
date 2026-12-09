@@ -929,6 +929,9 @@ body.pn .pn-info {
 .hp-row.off .av { opacity: .45; }
 .hp-row.off .hp-who b { color: var(--muted); }
 .hp-note { margin: 10px 3px 0; color: var(--faint); font-size: 12px; }
+/* a sheet on a phone closes with Done (a tap above it works too); the panel on a computer has no need */
+.hp-done { display: none; }
+.hud-pop.sheet .hp-done { display: block; width: 100%; margin-top: 12px; height: 44px; font-size: 16px; }
 .hp-none { padding: 6px 12px 10px; margin: 0; }
 .check.ps-hud { margin: -.2rem 0 1rem; }
 /* bottom left: Log / Ledger and the table's name, the chat, and voice beside it */

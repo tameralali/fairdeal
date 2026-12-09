@@ -81,7 +81,8 @@ function hudPanelHTML(s) {
       <div class="hp-lh"><span>Show for each player</span>${people.length > 1 ? `<button type="button" data-hud-every="${shown === people.length ? '0' : '1'}" ${on ? '' : 'disabled'}>${shown === people.length ? 'Hide all' : 'Show all'}</button>` : ''}</div>
       ${rows || '<p class="muted hp-none">Nobody is sitting at the table yet.</p>'}
     </div>
-    <p class="hp-note">Only your screen changes. Pick a name for every stat.</p>`;
+    <p class="hp-note">Only your screen changes. Pick a name for every stat.</p>
+    <button type="button" class="btn hp-done" data-hud-done>Done</button>`;
 }
 
 function placeHud() {
@@ -153,7 +154,9 @@ export function hudPanel() {
       return;
     }
     const sheet = e.target.closest('[data-hud-sheet]');
-    if (sheet) { closeHudPanel(); playerSheet(sheet.dataset.hudSheet); }
+    if (sheet) { closeHudPanel(); playerSheet(sheet.dataset.hudSheet); return; }
+    // on a phone, where the panel is a sheet over the bottom of the screen
+    if (e.target.closest('[data-hud-done]')) closeHudPanel(true);
   });
   hp.outside = (e) => { if (!el.contains(e.target) && !e.target.closest('[data-open="hud"]')) closeHudPanel(); };
   hp.onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeHudPanel(true); } };
