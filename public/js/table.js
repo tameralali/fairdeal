@@ -351,8 +351,7 @@ function show(s, prev) {
   app.dec = s.table.decimals;
   const L = s.hand?.legal;
   const turnKey = L ? `${s.hand.number}|${s.hand.street}|${L.currentBet}|${L.toCall}` : null;
-  // your turn's call comes just after the sound of the action that brought it, not on top of it
-  if (turnKey && turnKey !== app.turnKey && prefs.sound) playSound('turn', acted(prev, s, true) ? 0.3 : 0);
+  const newTurn = turnKey && turnKey !== app.turnKey;
   app.turnKey = turnKey;
   const h = s.hand;
   if (prev && h?.isBomb && h.phase !== 'done' && (!prev.hand || prev.hand.number !== h.number)) bombIntro(h.number);
@@ -364,6 +363,9 @@ function show(s, prev) {
   // the odds' worker starts once the table is up, so it is ready before the first all in
   if (first) setTimeout(oddsWorker, 1500);
   render();
+  // your turn's call comes just after the sound of the action that brought it, not on top of it, and
+  // not before you can see what you act on (your cards being dealt, the board's turning over)
+  if (newTurn && prefs.sound) playSound('turn', Math.max(acted(prev, s, true) ? 0.3 : 0, ((app.seeAt || 0) - Date.now()) / 1000));
   // A finished game opens on its hand history; an open history picks up each hand as it ends. A link
   // with ?hand=N (from the game's summary page) opens the replayer on that hand.
   const want = first ? Number(new URLSearchParams(location.search).get('hand')) || null : null;
@@ -812,10 +814,12 @@ function resultInfo(h) {
 // often (each browser adding its input to the next seal, a message, a clock), and a card drawn again
 // before its delay is up waits out the rest of it, rather than turning up early: under a bomb pot's
 // burst, or partway through a deal.
-// when each new card lands is kept (its deal takes .3s); others' actions wait for the last (pump)
-function dealDelay(key, ms) {
+// when each new card lands is kept (its deal takes .3s); others' actions wait for the last (pump), and
+// your turn for your own cards and the board's (seeAt: you act once you can see what you act on)
+function dealDelay(key, ms, see = false) {
   app.sched?.set(key, Date.now() + ms);
   app.dealEnd = Math.max(app.dealEnd || 0, Date.now() + ms + 300);
+  if (see) app.seeAt = Math.max(app.seeAt || 0, Date.now() + ms + 300);
   return ms;
 }
 function stillToCome(key) {
@@ -1361,7 +1365,7 @@ function renderTable(s) {
         if (wait !== null) return ['deal', `;--dd:${wait}ms`];
         if (!fresh(key)) return ['', ''];
         if (app.seen.has(back) && back !== key) return ['flip', ''];
-        const ms = dealDelay(key, dealAt(seat, i));
+        const ms = dealDelay(key, dealAt(seat, i), isMe);
         app.dealt.push({ ms, kind: 'deal' });
         return ['deal', `;--dd:${ms}ms`];
       };
@@ -1575,20 +1579,26 @@ function glideSeats() {
   if (el >= GLIDE_MS) { app.glide = null; return; }
   if (!g.from) {
     g.from = new Map();
+    g.fresh = new Set();
     for (const [uid, [x, y]] of seatSpots()) {
       const o = g.old.get(uid);
-      if (o && Math.abs(o[0] - x) + Math.abs(o[1] - y) > 1) g.from.set(uid, [Math.round(o[0] - x), Math.round(o[1] - y)]);
+      if (!o) g.fresh.add(uid);
+      else if (Math.abs(o[0] - x) + Math.abs(o[1] - y) > 1) g.from.set(uid, [Math.round(o[0] - x), Math.round(o[1] - y)]);
     }
     g.old = null;
   }
-  if (!g.from.size) { app.glide = null; return; }
+  if (!g.from.size && !g.fresh.size) { app.glide = null; return; }
   const opts = { duration: GLIDE_MS, delay: -el, easing: 'cubic-bezier(.45, 0, .2, 1)' };
   const glide = (e, add) => {
     const d = g.from.get(e.dataset.uid);
     if (!d) return;
     try { e.animate([{ translate: `${d[0]}px ${d[1]}px` }, { translate: '0px 0px' }], add ? { ...opts, composite: 'add' } : opts); } catch { /* an older browser: it jumps */ }
   };
-  for (const e of els.seats.querySelectorAll('.seat[data-uid]')) glide(e, false);
+  for (const e of els.seats.querySelectorAll('.seat[data-uid]')) {
+    glide(e, false);
+    // someone new at the table fades in at their place while the others make room
+    if (g.fresh.has(e.dataset.uid)) e.animate([{ opacity: 0 }, { opacity: 1 }], { ...opts, easing: 'ease-out' });
+  }
   // a bet slides out from its box as the box moves (added to its own slide)
   for (const e of els.chips.querySelectorAll('.bet[data-uid]')) glide(e, true);
 }
@@ -2201,7 +2211,7 @@ function centerHTML(s, R) {
         const isNew = wait !== null || fresh(key);
         let style = `--r:${r}`;
         if (wait !== null) style += `;--dd:${wait}ms`;
-        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240); turned++; app.dealt.push({ ms, kind: 'board' }); style += `;--dd:${ms}ms`; }
+        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240, true); turned++; app.dealt.push({ ms, kind: 'board' }); style += `;--dd:${ms}ms`; }
         // a shared card is lit when any run's winner used it
         const u = stack ? (used[r] ? [used[r]] : []) : used.filter(Boolean);
         const mark = u.length ? (u.some((x) => x.has(c)) ? 'win' : 'dim') : '';
@@ -2247,7 +2257,7 @@ function centerHTML(s, R) {
         const isNew = wait !== null || (fresh(key) && !shared);
         let style = '';
         if (wait !== null) style = `--dd:${wait}ms`;
-        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240); turned++; app.dealt.push({ ms, kind: 'board' }); style = `--dd:${ms}ms`; }
+        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240, true); turned++; app.dealt.push({ ms, kind: 'board' }); style = `--dd:${ms}ms`; }
         const cls = [isNew ? 'flip' : '', shared ? 'shared' : '', used ? (used.has(c) ? 'win' : 'dim') : ''].join(' ');
         slots += cardHTML(c, cls, style);
       }
@@ -2530,6 +2540,16 @@ function firePre(h, L) {
   return true;
 }
 
+// draws the table again when the cards you act on are down, so your turn comes then (renderActions)
+function seeTurn(wait) {
+  if (app.seeTimer && app.seeTimerAt >= Date.now() + wait) return;
+  clearTimeout(app.seeTimer);
+  app.seeTimerAt = Date.now() + wait;
+  app.seeTimer = setTimeout(() => { app.seeTimer = null; render(); }, wait + 10);
+}
+// whether your turn is still waiting for cards to come down (the keys wait too)
+const seeing = () => (app.seeAt || 0) - Date.now() > 60 && !app.raiseOpen;
+
 function renderActions(s) {
   const h = s.hand;
   const L = h && h.legal;
@@ -2539,7 +2559,13 @@ function renderActions(s) {
   if (L) {
     const v = VC.voice;
     const bank = s.seats[s.me.seat]?.timeBanks || 0;
-    const key = `${h.number}|${h.street}|${L.currentBet}|${L.toCall}|${L.minTo}|${L.maxTo}|${L.canRaise}|${v.on ? (v.muted ? 'm' : 'u') : ''}|${bank}|${app.raiseOpen ? 'R' : ''}`;
+    // Your turn comes once you can see what you act on: your cards still being dealt, or the board's new
+    // cards turning over. Till then the buttons show what they will be, not lit, and Your turn and its
+    // clock wait; the table is drawn again when the cards are down (seeTurn).
+    const wait = (app.seeAt || 0) - Date.now();
+    const dealing = wait > 60 && !app.raiseOpen;
+    if (dealing) seeTurn(wait);
+    const key = `${h.number}|${h.street}|${L.currentBet}|${L.toCall}|${L.minTo}|${L.maxTo}|${L.canRaise}|${v.on ? (v.muted ? 'm' : 'u') : ''}|${bank}|${app.raiseOpen ? 'R' : ''}|${dealing ? 'D' : ''}`;
     if (key === app.actionKey) return;
     if (!app.raiseOpen && firePre(h, L)) {
       app.actionKey = key;
@@ -2555,7 +2581,8 @@ function renderActions(s) {
       : onlyAllIn ? slot('raise', `All in <span class="amt">${fmt(L.maxTo)}</span>`, 'R', { act: 'raise' })
         : slot('raise', L.isBet ? 'Bet' : 'Raise', 'R', { act: 'open-raise' });
     if (onlyAllIn) app.raiseTo = L.maxTo;
-    els.actions.innerHTML = `${turnRow(s, true)}<div class="act-row slots">${call}${raise}${slot('check', 'Check', 'K', L.canCheck ? { act: 'check' } : {})}${slot('fold', 'Fold', 'F', { act: 'fold' })}</div>${app.raiseOpen && L.canRaise && !onlyAllIn ? raisePanel(L) : ''}`;
+    els.actions.innerHTML = `${turnRow(s, !dealing)}<div class="act-row slots${dealing ? ' dealing' : ''}">${call}${raise}${slot('check', 'Check', 'K', L.canCheck ? { act: 'check' } : {})}${slot('fold', 'Fold', 'F', { act: 'fold' })}</div>${app.raiseOpen && L.canRaise && !onlyAllIn ? raisePanel(L) : ''}`;
+    if (dealing) $$('.act-row.slots > .act', els.actions).forEach((b) => { b.disabled = true; });
     markSlots();
     if (app.raiseOpen) {
       fillRange($('[data-range]', els.actions));
@@ -3218,6 +3245,7 @@ function bindEvents() {
     }
     if (!L) return;
     if (k === 'escape') return closeRaise();
+    if (seeing()) return;
     if (k === 'f') act('fold');
     else if (k === 'c' && !L.canCheck) act('call');
     else if (k === 'k' && L.canCheck) act('check');
