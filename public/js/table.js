@@ -396,6 +396,12 @@ function announceSeats(prev, s) {
   for (const info of s.seats) {
     if (!info) continue;
     const was = prev.seats.find((x) => x && x.userId === info.userId);
+    // sat down while a hand is played, with the players spaced round the table as the hand began: they
+    // take their place from the next hand, and everyone knows they are there
+    if (!was && info.userId !== s.me.userId && app.evenAt && s.hand && !app.evenAt.seats.includes(info.seat)) {
+      announce(`${info.name} sat down`, 'Takes a place at the table from the next hand', 'soft');
+      continue;
+    }
     if (!was || info.leaving) continue;
     // a time bank used on their turn: why the table is waiting, and how long
     if ((info.timeBanks || 0) < (was.timeBanks || 0) && s.hand?.turn?.seat === info.seat && s.hand.turn.usingBank) {
@@ -1262,8 +1268,16 @@ function renderTable(s) {
   // Seated, the free seats are not drawn, and the players are spaced evenly round the table in their
   // order, however many there are: three on one side and one across would otherwise sit bunched with
   // the rest of the table empty. Someone not seated sees every seat in its place, to pick one.
-  const drawnAt = shown.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+  // The players spaced so are those there when the hand began (or when you sat down): nobody moves while
+  // a hand is played, and someone who sits down meanwhile shows from the next hand.
+  let drawnAt = shown.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+  if (s.me.seated) {
+    const ev = app.evenAt;
+    if (ev && ev.me === s.me.seat && h && ev.hand === h.number) drawnAt = ev.seats.map((seat) => (seat - rot0 + n) % n).sort((a, b) => a - b);
+    else app.evenAt = { me: s.me.seat, hand: h ? h.number : null, seats: drawnAt.map((i) => (i + rot0) % n) };
+  } else app.evenAt = null;
   const even = s.me.seated && drawnAt.length >= 2 && drawnAt.length < n;
+  const laidOut = new Set(drawnAt.map((i) => (i + rot0) % n));
   const geoAll = geometry(even ? drawnAt.length : n, app.portrait, layoutN, even ? null : shown, extra, { wide: app.wide, aspect: app.aspect, unitPx });
   const geo = even ? Array.from({ length: n }, (_, i) => { const k = drawnAt.findIndex((j) => j >= i); return geoAll[k >= 0 && drawnAt[k] === i ? k : Math.max(0, k - 1)] || geoAll[0]; }) : geoAll;
   // Dealing goes one card at a time: one to each player, starting left of the button, then the next
@@ -1296,6 +1310,8 @@ function renderTable(s) {
     seatAt.set(seat, { x: g.x, y: g.y });
     const pos = `left:${g.x.toFixed(2)}%;top:${g.y.toFixed(2)}%`;
     const info = s.seats[seat];
+    // sat down during this hand: drawn from the next, when the players are spaced again
+    if (even && !laidOut.has(seat)) continue;
     const side = g.upper ? 'upper' : 'lower';
     if (!info) {
       const mine = myReq && myReq.seat === seat;
@@ -1846,6 +1862,8 @@ function fitLabels() {
   // numbers; the page is measured again only for a label's shape on two lines.
   const fixed = seats.map((x) => [...x.querySelectorAll('.plate, .fan .card')].map(rect).filter(real));
   const who = seats.map((x) => { const w = x.querySelector('.who'); return w ? rect(w) : null; });
+  // the player's own Call 30 countdown under their box, which a long label (two boards) could reach
+  const own = seats.map((x) => [...x.querySelectorAll('.c30')].map(rect).filter(real));
   const labels = seats.map((x) => x.querySelector('.plate > .made'));
   for (const m of labels) if (m) { m.classList.remove('two'); m.style.marginLeft = m.style.marginTop = ''; }
   const at = labels.map((m) => (m ? rect(m) : null));
@@ -1856,6 +1874,7 @@ function fitLabels() {
   const cost = (r, i) => {
     let n = r.left < 1 || r.right > window.innerWidth - 1 ? 1 : 0;
     if (who[i] && hit(r, who[i], 2)) n++;
+    for (const q of own[i]) if (hit(r, q)) n++;
     for (const q of others(i)) if (hit(r, q)) n++;
     for (const q of middle) if (hit(r, q)) n++;
     return n;
