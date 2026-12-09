@@ -820,7 +820,28 @@ function dealDelay(key, ms, see = false) {
   app.sched?.set(key, Date.now() + ms);
   app.dealEnd = Math.max(app.dealEnd || 0, Date.now() + ms + 300);
   if (see) app.seeAt = Math.max(app.seeAt || 0, Date.now() + ms + 300);
+  if (see === 'board') boardLanded(Date.now() + ms + CARD_SEEN);
   return ms;
+}
+// A board card counts for the hands' names once it is turned far enough to read (madeHand): not one new
+// to this drawing, nor one still turning over, so a name never gives away a card before it shows.
+const CARD_SEEN = 150;
+function boardDown(h, i, j, c) {
+  if (app.quietDeal) return true;
+  const bpr = h.boardsPerRun || 1;
+  const r = Math.floor(i / bpr);
+  // a later run's copy of the cards the runs share is the first run's card
+  const key = r > 0 && j < (h.sharedCount ?? 0) ? `r${i % bpr}${j}${c}` : `r${i}${j}${c}`;
+  if (!app.seen?.has(key)) return false;
+  const at = app.sched?.get(key);
+  return at === undefined || at + CARD_SEEN <= Date.now();
+}
+// the seats drawn again as the board's last new card can be read, so the names take it in
+function boardLanded(at) {
+  if (app.landTimer && app.landAt >= at) return;
+  clearTimeout(app.landTimer);
+  app.landAt = at;
+  app.landTimer = setTimeout(() => { app.landTimer = null; if (app.state) renderTable(app.state); }, Math.max(0, at - Date.now()) + 20);
 }
 function stillToCome(key) {
   const at = app.sched?.get(key);
@@ -950,7 +971,14 @@ function allInChances(h) {
 // short form (Straight (9), not Straight (9 high)), as the runouts use.
 function madeHand(h, hole, brief = false) {
   if (!hole || !hole.length || !hole.every(Boolean)) return '';
-  const { boards } = shownRun(h);
+  const sr = shownRun(h);
+  const bpr = h.boardsPerRun || 1;
+  // the cards that can be read so far (boardDown)
+  const boards = sr.boards.map((b, side) => {
+    const out = [];
+    for (let j = 0; j < b.length && boardDown(h, sr.r * bpr + side, j, b[j]); j++) out.push(b[j]);
+    return out;
+  });
   if (!boards[0] || boards[0].length < 3) return '';
   const made = boards.map((b) => bestHand(hole, b, GAME_TYPES[h.gameType].omaha)).filter(Boolean);
   if (made.length < 2) return made.length ? shortHandName(made[0].score, brief) : '';
@@ -2211,7 +2239,7 @@ function centerHTML(s, R) {
         const isNew = wait !== null || fresh(key);
         let style = `--r:${r}`;
         if (wait !== null) style += `;--dd:${wait}ms`;
-        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240, true); turned++; app.dealt.push({ ms, kind: 'board' }); style += `;--dd:${ms}ms`; }
+        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240, 'board'); turned++; app.dealt.push({ ms, kind: 'board' }); style += `;--dd:${ms}ms`; }
         // a shared card is lit when any run's winner used it
         const u = stack ? (used[r] ? [used[r]] : []) : used.filter(Boolean);
         const mark = u.length ? (u.some((x) => x.has(c)) ? 'win' : 'dim') : '';
@@ -2257,7 +2285,7 @@ function centerHTML(s, R) {
         const isNew = wait !== null || (fresh(key) && !shared);
         let style = '';
         if (wait !== null) style = `--dd:${wait}ms`;
-        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240, true); turned++; app.dealt.push({ ms, kind: 'board' }); style = `--dd:${ms}ms`; }
+        else if (isNew) { const ms = dealDelay(key, boardStart + turned * 240, 'board'); turned++; app.dealt.push({ ms, kind: 'board' }); style = `--dd:${ms}ms`; }
         const cls = [isNew ? 'flip' : '', shared ? 'shared' : '', used ? (used.has(c) ? 'win' : 'dim') : ''].join(' ');
         slots += cardHTML(c, cls, style);
       }
