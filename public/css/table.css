@@ -759,6 +759,8 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
 .center.runs-under .rtags { display: none; }
 .center.runs-under .rlist { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .rlist .rtag { font-size: max(11px, calc(var(--u) * 1.05)); padding: .2em .75em; }
+/* where three lines would reach a seat below: the runs side by side on one line */
+.center.runs-under.runs-row .rlist { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 4px; }
 /* after a hand run more than once the runs say it all: no hand number under them (upright, not even
    while it runs); upright, none either after a hand on two boards, which needs the room */
 .table-area.portrait .boards.stackruns ~ .below .meta, .boards.stackruns ~ .below .results ~ .meta,
@@ -770,6 +772,7 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
 .table-area.portrait .rtag .rbody, .rlist .rtag .rbody { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: .7em; row-gap: .1em; }
 .table-area.portrait .rtag .rwin, .rlist .rtag .rwin { font-size: 1.05em; max-width: 8em; }
 .table-area.portrait .rtag.done .rwin::after, .rlist .rtag.done .rwin::after { content: ' wins'; font-weight: 600; color: rgb(235 235 245 / .6); }
+.table-area.portrait .rtag.done .rwin.split::after, .rlist .rtag.done .rwin.split::after { content: none; }
 .rlist .rtag .cut { display: none; }
 /* two boards a run: each board's winner in a caption under it */
 .boards.capped { row-gap: calc(var(--u) * 2.1); margin-bottom: calc(var(--u) * 1.7); }

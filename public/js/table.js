@@ -1807,6 +1807,8 @@ const controlRects = () => [...document.querySelectorAll('body.pn .pn-side, body
 const shows = (r) => r.width > 1 && r.height > 1;
 const meets = (a, c, k = 1) => a.left < c.right - k && c.left < a.right - k && a.top < c.bottom - k && c.top < a.bottom - k;
 // every seat's box, cards and the labels on them
+// who won a run or a board: one name, the two who split it, or with more, how many ways it split
+const splitName = (names) => (names.length === 1 ? names[0] : names.length === 2 ? `${names[0]}, ${names[1]} split` : `Split ${names.length} ways`);
 const seatParts = (root, sel = '.plate, .fan:not(.toss) .card, .made, .tag, .eq, .dbtn, .c30') => [...root.querySelectorAll(sel)].map(rectOf).filter(shows);
 
 // Beside a hand run more than once, each run's tag sits by its row of cards, on the left. Where one
@@ -1817,7 +1819,7 @@ const seatParts = (root, sel = '.plate, .fan:not(.toss) .card, .made, .tag, .eq,
 // count too, as fitResults would set them.)
 function fitRuns() {
   const c = els.center;
-  c.classList.remove('runs-under', 'runs-tight', 'runs-bare');
+  c.classList.remove('runs-under', 'runs-tight', 'runs-bare', 'runs-row');
   const tags = [...c.querySelectorAll('.rtags .rtag')];
   if (!tags.length || app.portrait) {
     for (const el of c.querySelectorAll('.rtag .cut')) el.classList.remove('cut');
@@ -1835,6 +1837,7 @@ function fitRuns() {
     c.classList.toggle('runs-under', w.under);
     c.classList.toggle('runs-tight', w.tight);
     c.classList.toggle('runs-bare', !!w.bare);
+    c.classList.toggle('runs-row', !!w.row);
     if (!w.under) stackTags(tags);
     fitResults();
   };
@@ -1852,6 +1855,10 @@ function fitRuns() {
   if (tryWay({ bk: base, under: true, tight: false })) return;
   if (tryWay({ bk: base, under: false, tight: true })) return;
   if (tryWay({ bk: base, under: true, tight: true })) return;
+  // then the list under the board on one line, the runs side by side, where three lines would reach
+  // a seat below (a phone held sideways)
+  if (tryWay({ bk: base, under: true, tight: false, row: true })) return;
+  if (tryWay({ bk: base, under: true, tight: true, row: true })) return;
   // and at the last, beside the board each run's number alone, by its row
   if (tryWay({ bk: base, under: false, tight: true, bare: true })) return;
   put(best);
@@ -2331,7 +2338,7 @@ function centerHTML(s, R) {
   const winNames = (i) => {
     const list = wins && wins.get(i);
     if (!list || !list.length) return '';
-    return list.length === 1 ? esc(list[0].name) : `${list.slice(0, 2).map((w) => esc(w.name)).join(', ')}${list.length > 2 ? ' +' : ''} split`;
+    return esc(splitName(list.map((w) => w.name)));
   };
   const runWin = (i) => { const n = winNames(i); return n ? `<b class="rwin">${n}</b>` : ''; };
   // Run more than once on one board: the cards the runs share are drawn once, and each run's own cards
@@ -2369,8 +2376,8 @@ function centerHTML(s, R) {
     const tags = info.map((x, r) => {
       let body = '';
       if (x.done && x.winners && x.winners.length) {
-        const who = x.winners.length === 1 ? esc(nameOf(x.winners[0])) : `${x.winners.slice(0, 2).map((w) => esc(nameOf(w))).join(', ')}${x.winners.length > 2 ? ' +' : ''} split`;
-        body = `<span class="rbody"><b class="rwin">${who}</b>${x.hand ? `<small class="rhand">${esc(x.hand)}</small>` : ''}</span>`;
+        const who = esc(splitName(x.winners.map(nameOf)));
+        body = `<span class="rbody"><b class="rwin${x.winners.length > 1 ? ' split' : ''}">${who}</b>${x.hand ? `<small class="rhand">${esc(x.hand)}</small>` : ''}</span>`;
       } else if (x.odds && x.odds.size) {
         const list = [...x.odds].sort((a, b) => b[1] - a[1]).slice(0, 3);
         body = `<span class="rbody rodds">${list.map(([seat, ch]) => `<span class="${eqTone(ch)}"><b>${esc(nameOf(seat))}</b> ${pctText(ch)}</span>`).join('')}</span>`;

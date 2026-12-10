@@ -629,7 +629,8 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
     }
     return x ? { names: x.win.map(nameOf), hand: x.hand } : null;
   };
-  const winText = (w) => (w.names.length === 1 ? esc(w.names[0]) : `${w.names.slice(0, 2).map(esc).join(', ')}${w.names.length > 2 ? ' +' : ''} split`);
+  // one name, the two who split it, or with more, how many ways it split (as on the table)
+  const winText = (w) => esc(w.names.length === 1 ? w.names[0] : w.names.length === 2 ? `${w.names[0]}, ${w.names[1]} split` : `Split ${w.names.length} ways`);
   feltBoxes = [];
   let seats = '';
   let chips = '';
@@ -713,7 +714,7 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
     const tags = Array.from({ length: runs }, (_, r) => {
       const w = boardWin(r);
       let body = '';
-      if (w) body = `<span class="rbody"><b class="rwin">${winText(w)}</b>${w.hand ? `<small class="rhand">${esc(w.hand)}</small>` : ''}</span>`;
+      if (w) body = `<span class="rbody"><b class="rwin${w.names.length > 1 ? ' split' : ''}">${winText(w)}</b>${w.hand ? `<small class="rhand">${esc(w.hand)}</small>` : ''}</span>`;
       else if (od && od.odds && r === od.run) {
         const list = [...od.odds].sort((a, b) => b[1] - a[1]).slice(0, 3);
         body = `<span class="rbody rodds">${list.map(([seat, x]) => `<span class="${eqTone(x)}"><b>${esc(nameOf(seat))}</b> ${pctText(x)}</span>`).join('')}</span>`;
