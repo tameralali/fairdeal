@@ -118,8 +118,10 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
     const w = topWinner(h);
     return w ? `${w[0] === me ? 'You' : h.names?.[w[0]] || names().get(w[0]) || 'Someone'} +${money(w[1])}` : '';
   };
-  const flagsOf = (h) => [h.isBomb ? 'bomb pot' : '', h.doubleBoard ? 'two boards' : '', h.runCount > 1 ? `ran ${h.runCount} times` : ''].filter(Boolean).join(', ');
-  const subOf = (h) => [sessionName(h), when(h.at), gameShort(h.gameType), flagsOf(h)].filter(Boolean).join(', ');
+  // each part kept on one line ("ran 3 times", "10:27 PM"), so a long line breaks only between parts
+  const keep = (t) => String(t).replace(/ /g, '\u00a0');
+  const flagsOf = (h) => [h.isBomb ? 'bomb pot' : '', h.doubleBoard ? 'two boards' : '', h.runCount > 1 ? `ran ${h.runCount} times` : ''].filter(Boolean).map(keep).join(', ');
+  const subOf = (h) => [sessionName(h), keep(when(h.at)), gameShort(h.gameType), flagsOf(h)].filter(Boolean).join(', ');
   const rowHTML = (h) => {
     const k = handKey(h);
     const on = k === v.cur;
@@ -129,7 +131,7 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
       <span class="hh-n">${h.handNumber}</span>
       <span class="hh-net ${big === null ? 'even' : big > 0 ? 'pos' : 'neg'}">${big === null ? money(h.pot) : signed(big)}</span>
       <span class="hh-cards"></span>
-      <span class="hh-sub">${esc(subOf(h))}${winnerText(h) ? `<b>${esc(winnerText(h))}</b>` : ''}</span>
+      <span class="hh-sub">${esc(subOf(h))}${winnerText(h) ? `<b>${esc(keep(winnerText(h)))}</b>` : ''}</span>
     </button>`;
     }
     const net = h.nets[v.who];
@@ -139,7 +141,7 @@ export async function historyDialog({ start = null, sort = null, who = null, fil
       <span class="hh-n">${h.handNumber}</span>
       <span class="hh-net ${cls}">${net === undefined ? 'Not in' : signed(net)}</span>
       <span class="hh-cards">${cards ? cards.map((c) => (c ? cardHTML(c) : backHTML())).join('') : ''}</span>
-      <span class="hh-sub">${esc(subOf(h))}${v.sort === 'pot' || net === undefined ? `<b>pot ${money(h.pot)}</b>` : ''}</span>
+      <span class="hh-sub">${esc(subOf(h))}${v.sort === 'pot' || net === undefined ? `<b>pot&nbsp;${money(h.pot)}</b>` : ''}</span>
     </button>`;
   };
   const sideHTML = () => {
