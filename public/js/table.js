@@ -1210,7 +1210,7 @@ function animateOdds() {
   const e = app.eq;
   if (!e) return;
   cancelAnimationFrame(e.raf);
-  const items = [...document.querySelectorAll('.plate .eq[data-eq-seat]')].map((el) => ({ el, seat: Number(el.dataset.eqSeat), from: Number(el.dataset.from), to: Number(el.dataset.to) }));
+  const items = [...els.seats.querySelectorAll('.plate .eq[data-eq-seat]')].map((el) => ({ el, seat: Number(el.dataset.eqSeat), from: Number(el.dataset.from), to: Number(el.dataset.to) }));
   for (const x of items) e.shown.set(x.seat, x.from);
   const moving = items.filter((x) => Math.abs(x.to - x.from) > 0.05);
   for (const x of items) if (!moving.includes(x)) e.shown.set(x.seat, x.to);
@@ -1557,6 +1557,9 @@ function renderTable(s) {
     }
   }
   chips += moveChips(h, R, betsNow, seatAt, AW, AH);
+  // a new hand: the last one's cards, board and labels fade out over it, rather than vanishing at once
+  if (h && app.ghostHand != null && app.ghostHand !== h.number) handGhost();
+  if (h) app.ghostHand = h.number;
   els.seats.innerHTML = seats;
   els.chips.innerHTML = chips;
   if (app.glide) glideSeats();
@@ -1773,6 +1776,24 @@ function fitBoard() {
   if (from !== undefined && (Math.abs(to - from) > 0.012 || Math.abs(toY - startY) > 0.25)) glideBoard(from, startY, to, toY);
   app.bkShown = to;
   app.byShown = toY;
+}
+// The hand just over, drawn once more over the next as it fades: its board, the runs and results, and
+// each seat's cards and labels (not the boxes, names and stacks, which stay).
+function handGhost() {
+  for (const x of els.area.querySelectorAll('.hand-ghost')) x.remove();
+  if (!els.area.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const g = document.createElement('div');
+  g.className = 'hand-ghost';
+  g.setAttribute('aria-hidden', 'true');
+  for (const el of [els.center, els.seats]) {
+    const c = el.cloneNode(true);
+    c.removeAttribute('id');
+    for (const x of c.querySelectorAll('[id]')) x.removeAttribute('id');
+    g.appendChild(c);
+  }
+  els.area.appendChild(g);
+  const a = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'cubic-bezier(.3, .6, .35, 1)', fill: 'forwards' });
+  a.onfinish = () => g.remove();
 }
 // what kind of middle is drawn: one board, two, or the runs stacked (and how many), which sets its height
 const middleKind = () => { const b = els.center.querySelector('.boards'); return b ? `${b.className}|${b.style.getPropertyValue('--k')}` : ''; };

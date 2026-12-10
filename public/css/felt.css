@@ -41,6 +41,12 @@
 .table-area.wide .seat .n4 { --step: calc(var(--cw) * .27); --rot: 11deg; }
 .table-area.wide .seat .n5 { --step: calc(var(--cw) * .22); --rot: 9deg; }
 :where(.table-area) .layer { position: absolute; inset: 0; pointer-events: none; }
+/* the hand just over, fading out over the next (handGhost): its cards and labels, not the boxes */
+:where(.table-area) .hand-ghost { position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+.hand-ghost .layer > * { pointer-events: none; }
+.hand-ghost .plate { visibility: hidden; }
+.hand-ghost .plate > .fan, .hand-ghost .plate > .made, .hand-ghost .plate > .eq, .hand-ghost .plate > .tag, .hand-ghost .plate > .foldmark, .hand-ghost .plate > .dbtn { visibility: visible; }
+.hand-ghost .bubble { display: none; }
 :where(.table-area) .layer > * { pointer-events: auto; }
 
 /* ---------- players ---------- */
