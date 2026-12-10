@@ -887,16 +887,38 @@ function fresh(key) {
 // those the runs share); until then the one just finished, so what each hand made on it, and who won
 // it, stays up while the next run's cards come and turn over (their odds show beside the board).
 // done: that run's cards are all down.
+// (All by the cards that can be read: a run counts as over once its river can be read, not when the
+// river is sent, so neither its winner nor its 100% shows before the card does.)
 function shownRun(h) {
-  const cur = currentRun(h);
+  const cur = readRun(h);
   if (cur.r === 0) return cur;
   const shared = Math.min(5, h.sharedCount ?? 0);
-  const boards = h.boards || [h.board];
+  const view = readBoards(h);
   const bpr = h.boardsPerRun || 1;
-  if (cur.boards.some((b, side) => b && readLen(h, cur.r * bpr + side, b) > Math.max(shared, 2))) return cur;
+  if (cur.boards.some((b) => b.length > Math.max(shared, 2))) return cur;
   const r = cur.r - 1;
-  return { r, boards: boards.slice(r * bpr, r * bpr + bpr), others: boards.filter((_, i) => i < r * bpr || i >= r * bpr + bpr), done: true };
+  return { r, boards: view.slice(r * bpr, r * bpr + bpr), others: view.filter((_, i) => i < r * bpr || i >= r * bpr + bpr), done: true };
 }
+
+// The cards of each board that can be read so far (boardDown): the odds, the hands' names and each
+// run's winner go by these, never by cards still on their way or turning over.
+function readBoards(h) {
+  return (h.boards || [h.board]).map((b, i) => (b ? b.slice(0, readLen(h, i, b)) : []));
+}
+// the odds go street by street: a flop counts once all three of its cards can be read
+const byStreet = (b) => (b && b.length >= 3 ? b : []);
+// The run being dealt as far as its cards can be read: the first whose boards cannot all be read to the
+// river yet, or the last one; others: the cards of the other runs that can be read; sent: the run's
+// boards as they are (cards still on their way included).
+function readRun(h) {
+  const view = readBoards(h);
+  const bpr = h.boardsPerRun || 1;
+  const runs = Math.max(1, Math.round(view.length / bpr));
+  let r = 0;
+  while (r < runs - 1 && view.slice(r * bpr, r * bpr + bpr).every((b) => b.length >= 5)) r++;
+  return { r, boards: view.slice(r * bpr, r * bpr + bpr), others: view.filter((_, i) => i < r * bpr || i >= r * bpr + bpr), sent: (h.boards || [h.board]).slice(r * bpr, r * bpr + bpr) };
+}
+const foldedSeen = (h) => h.players.filter((p) => p.folded && p.hole).flatMap((p) => p.hole.filter(Boolean));
 
 function currentRun(h) {
   const boards = h.boards || [h.board];
@@ -951,10 +973,19 @@ function askOdds(slot, job) {
   if (!oddsWorker()) return;
   nextOdds();
 }
+// Asked ahead: the odds for cards already sent but still on their way or turning over, so the moment
+// they can be read their numbers are there (not shown before then).
+function oddsAhead(slot, h, hands, boards, omaha, out) {
+  if (ODDS.off) return;
+  if (ODDS.hand !== h.number) { ODDS.hand = h.number; ODDS.last.clear(); ODDS.want.clear(); }
+  const key = oddsKey(hands, boards, omaha, out);
+  if (!ODDS.cache.has(key)) askOdds(slot, { key, hands, boards, omaha, out });
+}
 function nextOdds() {
   if (ODDS.busy || !ODDS.worker) return;
-  // the seats' odds (the run being dealt) first, then the runs in order
-  const order = [...ODDS.want.keys()].sort((a, b) => (a.startsWith('seat') ? -1 : 0) - (b.startsWith('seat') ? -1 : 0) || a.localeCompare(b));
+  // the seats' odds (the run being dealt) first, then the runs in order, then those asked ahead
+  const rank = (k) => (k.startsWith('seat') ? 0 : k.startsWith('ahead') ? 2 : 1);
+  const order = [...ODDS.want.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   for (const slot of order) {
     const job = ODDS.want.get(slot);
     ODDS.want.delete(slot);
@@ -967,14 +998,31 @@ function nextOdds() {
 
 // Everyone left is all in with their cards face up and cards still to come: each one's chance of
 // winning this run, worked out here from the cards on the table (folded cards count as unknown).
+// They go by the cards that can be read (readRun): a card on its way or turning over changes nothing
+// until it can be read, and then its numbers are ready (asked for ahead, as soon as it was sent).
+// (Once the hand is over, still so while its last cards turn over.)
 function allInChances(h) {
-  if (!h || h.phase === 'done' || (h.actorSeat !== null && h.actorSeat !== undefined)) return null;
+  if (!h || (h.actorSeat !== null && h.actorSeat !== undefined)) return null;
   const live = h.players.filter((p) => !p.folded);
   if (live.length < 2 || !live.every((p) => p.hole && p.hole.length && p.hole.every(Boolean))) return null;
-  const cur = currentRun(h);
+  const cur = readRun(h);
   if (cur.boards.every((b) => b.length >= 5)) return null;
-  const seen = [...cur.others.flat(), ...h.players.filter((p) => p.folded && p.hole).flatMap((p) => p.hole.filter(Boolean))];
-  try { return chances(`seat|${cur.r}`, h, live.map((p) => ({ seat: p.seat, hole: p.hole })), cur.boards, GAME_TYPES[h.gameType].omaha, seen); }
+  const seen = [...cur.others.flat(), ...foldedSeen(h)];
+  const hands = live.map((p) => ({ seat: p.seat, hole: p.hole }));
+  const omaha = GAME_TYPES[h.gameType].omaha;
+  const now = cur.boards.map(byStreet);
+  const ahead = cur.sent.map((b) => byStreet(b || []));
+  if (ahead.some((b, i) => b.length !== now[i].length)) oddsAhead(`ahead|${cur.r}`, h, hands, ahead, omaha, seen);
+  // this run's cards all sent: the next run's first odds too (every other run's cards counted out, as
+  // they will be once these can be read)
+  const all = h.boards || [h.board];
+  const bpr = h.boardsPerRun || 1;
+  const next = all.slice((cur.r + 1) * bpr, (cur.r + 2) * bpr);
+  if (next.length && cur.sent.every((b) => b && b.length >= 5)) {
+    const nextOut = [...all.filter((_, i) => i < (cur.r + 1) * bpr || i >= (cur.r + 2) * bpr).flat(), ...foldedSeen(h)];
+    oddsAhead(`ahead|${cur.r + 1}`, h, hands, next.map((b) => byStreet(b || [])), omaha, nextOut);
+  }
+  try { return chances(`seat|${cur.r}`, h, hands, now, omaha, seen); }
   catch { return null; }
 }
 
@@ -1023,18 +1071,19 @@ const runCount = (h) => Math.max(1, Math.round((h.boards || [h.board]).length / 
 // server's word once the hand is over), or, while its cards are still to come and everyone left is all
 // in with their cards face up, each one's chance of winning that run. Cards dealt to the other runs
 // cannot come in this one, so they count as seen.
+// All of it by the cards that can be read (readBoards): a run's winner shows once its river can be read,
+// and only the run being dealt shows odds (one still to come waits for its first cards).
 function runsInfo(h, wins) {
-  const boards = h.boards || [h.board];
+  const view = readBoards(h);
+  const cur = readRun(h);
   const omaha = GAME_TYPES[h.gameType].omaha;
   const left = h.players.filter((p) => !p.folded);
   const live = left.filter((p) => p.hole && p.hole.length && p.hole.every(Boolean));
   const faceUp = live.length >= 2 && live.length === left.length;
   const betting = h.actorSeat !== null && h.actorSeat !== undefined;
-  const foldedSeen = h.players.filter((p) => p.folded && p.hole).flatMap((p) => p.hole.filter(Boolean));
   const handOn = (hole, b) => { const r = hole && hole.every(Boolean) ? bestHand(hole, b, omaha) : null; return r ? shortHandName(r.score, true) : ''; };
-  return boards.map((b, r) => {
-    b = b || [];
-    const server = wins && wins.get(r);
+  return view.map((b, r) => {
+    const server = b.length >= 5 && wins && wins.get(r);
     if (server && server.length) {
       const first = h.players.find((p) => p.seat === server[0].seat);
       return { done: true, winners: server.map((w) => w.seat), hand: first ? handOn(first.hole, b) : '' };
@@ -1049,10 +1098,10 @@ function runsInfo(h, wins) {
       }
       return { done: true, winners, hand: best >= 0 ? shortHandName(best, true) : '' };
     }
-    if (faceUp && !betting && h.phase !== 'done') {
-      const seen = [...boards.filter((_, i) => i !== r).flat(), ...foldedSeen];
+    if (faceUp && !betting && r === cur.r) {
+      const seen = [...view.filter((_, i) => i !== r).flat(), ...foldedSeen(h)];
       try {
-        const odds = chances(`run|${r}`, h, live.map((p) => ({ seat: p.seat, hole: p.hole })), [b], omaha, seen);
+        const odds = chances(`run|${r}`, h, live.map((p) => ({ seat: p.seat, hole: p.hole })), [byStreet(b)], omaha, seen);
         if (odds) return { done: false, odds };
       } catch { /* no odds */ }
     }
@@ -1097,9 +1146,9 @@ function allRunShares(h) {
   return out;
 }
 
-// The last run whose cards are all down, or -1.
+// The last run whose cards can all be read, or -1.
 function lastRunDone(h) {
-  const boards = h.boards || [h.board];
+  const boards = readBoards(h);
   const bpr = h.boardsPerRun || 1;
   let last = -1;
   for (let r = 0; r < Math.max(1, Math.round(boards.length / bpr)); r++) {
@@ -1120,9 +1169,9 @@ function seatOdds(h) {
   const e = app.eq;
   // the hand over after running it more than once: each player's share of the runs (two runs of three
   // is 67%), not the last run's 100% and 0%, which would show a player who won most of it at 0%
-  if (h.phase === 'done' && runCount(h) > 1 && e.had) {
+  if (h.phase === 'done' && runCount(h) > 1 && e.had && lastRunDone(h) === runCount(h) - 1) {
     const all = allRunShares(h);
-    if (all) return all;
+    if (all) { e.runNow = 'all'; return all; }
   }
   // between runs: the one just finished, with its winner, as the hands' labels show it (and while the
   // next run's first odds are on their way, still that)
@@ -1132,6 +1181,7 @@ function seatOdds(h) {
     if (shares) {
       e.had = true;
       if (sr.r > e.done) { e.done = sr.r; e.final = shares; e.at = Date.now(); }
+      e.runNow = sr.r;
       return shares;
     }
   }
@@ -1149,6 +1199,7 @@ function seatOdds(h) {
     clearTimeout(e.timer);
     e.timer = setTimeout(() => { if (app.state && app.state.hand && app.state.hand.number === e.hand) renderTable(app.state); }, EQ_HOLD - (Date.now() - e.at) + 30);
   }
+  e.runNow = held ? e.done : readRun(h).r;
   return held ? e.final : live;
 }
 
@@ -1341,6 +1392,8 @@ function renderTable(s) {
   // each player's chance of winning the run being dealt, on their seat (a hand run more than once
   // also lists each runout's odds beside it), going to 100% for a run's winner once its cards are down
   const chances = seatOdds(h);
+  // (numbers for another run than those drawn, or the hand's shares at the end: no counting from the old)
+  if (chances && app.eq && app.eq.runDrawn !== app.eq.runNow) { app.eq.shown.clear(); app.eq.runDrawn = app.eq.runNow; }
   const myReq = s.me.requests.find((r) => r.type === 'seat');
   const pendingSeats = new Set((s.requests || []).filter((r) => r.type === 'seat').map((r) => r.seat));
   const nowMs = Date.now();

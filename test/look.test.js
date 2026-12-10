@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { equity } from '../shared/equity.js';
-import { bestHand } from '../shared/evaluator.js';
+import { bestHand, score7, scoreOmaha } from '../shared/evaluator.js';
+import { CANONICAL_DECK } from '../shared/cards.js';
 import { shortHandName } from '../public/js/cards.js';
 import { sanitizeSettings, DEFAULT_SETTINGS } from '../server/table.js';
 import { createServer } from '../server/index.js';
@@ -34,6 +35,35 @@ test('all-in chances: ties split, two boards share the pot, and a sample stays t
   const b = equity(pre.map((h) => ({ ...h })), [[]], false);
   assert.deepEqual(pct(a), pct(b));
   assert.ok(a.get(1) > 76 && a.get(1) < 87, `aces against kings ${a.get(1)}`);
+});
+
+// The odds score hands from bit masks: the same scores as bestHand, on random hands of every size.
+test('all-in chances: the fast scores are bestHand\'s, hold\'em and Omaha', () => {
+  let seed = 7;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const deal = (n) => { const d = CANONICAL_DECK.slice(); for (let i = 0; i < n; i++) { const j = i + Math.floor(rnd() * (d.length - i)); [d[i], d[j]] = [d[j], d[i]]; } return d.slice(0, n); };
+  for (let t = 0; t < 60000; t++) {
+    const c = deal(5 + (t % 3));
+    assert.equal(score7(c), bestHand(c.slice(0, 2), c.slice(2), false).score, c.join(' '));
+  }
+  for (let t = 0; t < 20000; t++) {
+    const h = 4 + (t % 2);
+    const c = deal(h + 5);
+    assert.equal(scoreOmaha(c.slice(0, h), c.slice(h)), bestHand(c.slice(0, h), c.slice(h), true).score, c.join(' '));
+  }
+});
+
+// Hold'em before the flop is counted exactly, every board there could be (checked against a count of
+// its own); Omaha before the flop covers every flop, within a few tenths of a point of a huge sample.
+test('all-in chances: exact hold\'em before the flop, and Omaha close to the true figure', () => {
+  const holdem = equity([{ seat: 0, hole: ['As', 'Kd'] }, { seat: 1, hole: ['Qh', 'Qc'] }], [[]], false);
+  assert.equal(holdem.get(0).toFixed(4), '42.8352');
+  assert.equal(holdem.get(1).toFixed(4), '57.1648');
+  const three = equity([{ seat: 0, hole: ['7h', '7d'] }, { seat: 1, hole: ['Ac', '5c'] }, { seat: 2, hole: ['Ks', 'Qs'] }], [[]], false);
+  assert.deepEqual([...three.values()].map((v) => v.toFixed(4)), ['34.4050', '29.1525', '36.4424']);
+  // a 600,000-board sample: 36.94 / 30.54 / 32.52
+  const plo = equity([{ seat: 0, hole: ['As', 'Kd', 'Qs', 'Jd', 'Tc'] }, { seat: 1, hole: ['Qh', 'Qc', '9h', '8c', '2s'] }, { seat: 2, hole: ['7s', '6s', '5d', '4d', '3h'] }], [[]], true);
+  [36.94, 30.54, 32.52].forEach((v, i) => assert.ok(Math.abs(plo.get(i) - v) < 0.35, `seat ${i}: ${plo.get(i)} against ${v}`));
 });
 
 test('hand labels on the table', () => {
