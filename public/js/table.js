@@ -1561,6 +1561,11 @@ function renderTable(s) {
   els.chips.innerHTML = chips;
   if (app.glide) glideSeats();
   VC.paintVoice();
+  // where the pot is drawn now, so a change in the middle's own layout within a hand (the runs stacked
+  // as a runout begins) glides there instead of jumping (fitBoard)
+  const potEl = els.center.querySelector('.pot');
+  app.potWas = h && potEl && app.potHand === h.number ? { top: potEl.getBoundingClientRect().top, mid: (potEl.offsetTop - els.center.offsetHeight / 2) / (app.bkShown || 1) } : null;
+  app.potHand = h ? h.number : null;
   els.center.innerHTML = centerHTML(s, R);
   fitAll();
   animateOdds();
@@ -1747,7 +1752,26 @@ function fitBoard() {
   fitBoardNow();
   const to = app.bk || 1;
   const toY = app.by || 0;
-  if (from !== undefined && (Math.abs(to - from) > 0.012 || Math.abs(toY - fromY) > 0.25)) glideBoard(from, fromY, to, toY);
+  // the middle's own layout changed within a hand (the runs stacked over each other as a runout begins,
+  // taller than the one board was): it starts where the pot was and glides to its place
+  let startY = fromY;
+  const was = app.potWas;
+  app.potWas = null;
+  const c = els.center;
+  const p = c.querySelector('.pot');
+  const au = parseFloat(getComputedStyle(els.area).getPropertyValue('--au')) || els.area.clientWidth / 100;
+  const live = c.getAnimations().some((x) => x.id === 'bk' && x.playState === 'running');
+  if (was && from !== undefined && p && au && Math.abs((p.offsetTop - c.offsetHeight / 2) / ((live ? from : to) || 1) - was.mid) > 2) {
+    // where the pot comes out in the new layout at the size the glide starts from, not moved
+    for (const x of c.getAnimations()) if (x.id === 'bk') x.cancel();
+    const keep = ['--bk', '--by'].map((k) => c.style.getPropertyValue(k));
+    c.style.setProperty('--bk', String(from));
+    c.style.setProperty('--by', '0');
+    const top0 = p.getBoundingClientRect().top;
+    ['--bk', '--by'].forEach((k, i) => { if (keep[i]) c.style.setProperty(k, keep[i]); else c.style.removeProperty(k); });
+    startY = (was.top - top0) / au;
+  }
+  if (from !== undefined && (Math.abs(to - from) > 0.012 || Math.abs(toY - startY) > 0.25)) glideBoard(from, startY, to, toY);
   app.bkShown = to;
   app.byShown = toY;
 }
