@@ -457,6 +457,8 @@ button.tb-clock:hover { border-color: var(--line); }
 .actionbar { position: relative; }
 .act-row.ghost { visibility: hidden; }
 .ghost-note { position: absolute; top: 0; right: 0; height: 46px; display: flex; align-items: center; color: var(--muted); font-size: 15px; white-space: nowrap; pointer-events: none; }
+/* a note too long for the bar's width wraps inside it, clear of the voice and chat beside the bar */
+body.pn .ghost-note { left: 0; justify-content: flex-end; text-align: right; white-space: normal; line-height: 1.25; }
 /* pre-clicks: grey with a round tick to fill, tinted once picked, so they never pass for the real buttons */
 /* The four buttons keep their places whatever they say: four equal places, so a longer label (Call and an
    amount, Check/Fold) never pushes a neighbour along, before your turn or on it. A long amount goes
@@ -979,7 +981,12 @@ body.pn .turn-row { min-height: 50px; }
 body.pn .xt { height: 50px; }
 body.pn .ghost-note { display: flex; height: 50px; font-size: 16px; }
 body.pn .raise-panel { bottom: 98px; width: 610px; }
-body.pn .rit-box.over { max-width: 900px; }
+/* the vote as wide as the bar's buttons and no wider (clear of the voice and chat beside the bar):
+   the question and how it works above, the choices in a row under them */
+body.pn .rit-box.over { left: 0; width: auto; max-width: none; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; }
+body.pn .rit-box.over p { flex: none; max-width: none; }
+body.pn .rit-box.over .rit-runs { flex-wrap: nowrap; }
+body.pn .rit-box.over .rit-runs .act { flex: 1 1 0; min-width: 0; }
 body.pn .mybar { position: absolute; right: 20px; bottom: 196px; max-width: 760px; justify-content: flex-end; }
 body.pn:not(.bar-fixed) .mybar { bottom: 70px; }
 body.pn.my-turn .mybar { display: none; }

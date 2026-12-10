@@ -2826,7 +2826,7 @@ function renderActions(s) {
   // away, and out of the hand: one big I'm back, as on PokerNow
   if (away && !live && !(mine && !mine.folded && h && h.phase !== 'done')) {
     app.pre = null;
-    els.actions.innerHTML = `${turnRow(s, false)}${status ? `<div class="ghost-note">${status}</div>` : ''}${backRow}`;
+    els.actions.innerHTML = `${turnRow(s, false)}${status ? `<div class="ghost-note"><span>${status}</span></div>` : ''}${backRow}`;
     if (status) tick();
     return;
   }
@@ -2841,7 +2841,7 @@ function renderActions(s) {
       + (toCall > 0 ? slot('check', 'Check', 'K') : slot('check', 'Check', 'K', { pre: 'check', on: on('check') }))
       + slot('fold', toCall > 0 ? 'Fold' : 'Check/<wbr>Fold', 'F', { pre: 'checkfold', on: on('checkfold') });
   } else app.pre = null;
-  els.actions.innerHTML = `${turnRow(s, false)}${status ? `<div class="ghost-note">${status}</div>` : ''}<div class="act-row slots${live ? ' pre-row' : ''}">${row}</div>`;
+  els.actions.innerHTML = `${turnRow(s, false)}${status ? `<div class="ghost-note"><span>${status}</span></div>` : ''}<div class="act-row slots${live ? ' pre-row' : ''}">${row}</div>`;
   markSlots();
   if (status) tick();
 }
