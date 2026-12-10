@@ -5,7 +5,7 @@ import { esc, dialog, toast } from './ui.js';
 import { api } from './api.js';
 import { cardHTML, backHTML, slotHTML, prefs, shortHandName, pctText, eqTone } from './cards.js';
 import { app, emit, fmt, fmtC, gameShort, gameName } from './table-core.js';
-import { ASPECT, geometry, boardFit } from './felt-layout.js';
+import { ASPECT, geometry, boardFit, middleRoom } from './felt-layout.js';
 import { GAME_TYPES } from '/shared/cards.js';
 import { bestHand } from '/shared/evaluator.js';
 import { equity, oddsKey } from '/shared/equity.js';
@@ -597,7 +597,8 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
   const rot = Math.max(0, bottomId && at(bottomId) >= 0 ? at(bottomId) : at(app.state?.me.userId));
   const game = GAME_TYPES[rec.gameType] || {};
   const holeN = rec.dealt?.holeCount || game.holeCount || 2;
-  const geo = geometry(n, portrait, holeN, null, 0, { wide: !portrait, aspect: portrait ? ASPECT.port : ASPECT.wide });
+  // (upright, the seats at the sides keep clear of a middle made taller by its runs or boards, as at the table)
+  const geo = geometry(n, portrait, holeN, null, middleRoom(portrait, R.runs, R.bpr), { wide: !portrait, aspect: portrait ? ASPECT.port : ASPECT.wide });
   const nb = R.boards.length;
   const bpr = R.bpr;
   const runs = R.runs;
@@ -660,7 +661,7 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
     // the last action, as at the table; once the hand is over, only what each winner took
     const tag = won ? `+${fmt(p.won)}` : step.final || allIn || (p.folded && !cards.some(Boolean)) ? '' : p.tag;
     const tagCls = won ? 'win' : (tag || '').toLowerCase().replace(/[^a-z]/g, '');
-    seats += `<div class="${cls}" style="left:${g.x.toFixed(2)}%;top:${g.y.toFixed(2)}%">
+    seats += `<div class="${cls}" data-seat="${p.seat}" style="left:${g.x.toFixed(2)}%;top:${g.y.toFixed(2)}%">
       <div class="plate">
         ${fan}${eq}${label}
         <div class="who"><div class="nm"><span>${esc(p.name)}</span></div><div class="st">${allIn ? 'All In' : fmt(p.stack)}</div></div>
@@ -668,7 +669,7 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
         ${tag ? `<div class="tag ${esc(tagCls)}">${esc(tag)}</div>` : ''}
       </div>
     </div>`;
-    if (p.bet > 0) chips += `<div class="bet" style="left:${g.bx.toFixed(2)}%;top:${g.by.toFixed(2)}%">${fmt(p.bet)}</div>`;
+    if (p.bet > 0) chips += `<div class="bet" data-seat="${p.seat}" style="left:${g.bx.toFixed(2)}%;top:${g.by.toFixed(2)}%">${fmt(p.bet)}</div>`;
   });
   // the middle: the pot (with everything in above it while bets are out), the boards and the hand
   const out = ps.reduce((t, p) => t + p.bet, 0);
@@ -813,6 +814,7 @@ export function fitFelt(root) {
     feltBy = got.by;
   }
   set(feltBk, feltBy);
+  fitFeltBets(area, center);
   // beside a hand run more than once, a run's tag too tall for its row leaves out its lowest odds,
   // then the hand, so it never runs into the next run's tag (as on the table)
   if (!area.classList.contains('portrait')) {
@@ -829,6 +831,54 @@ export function fitFelt(root) {
       }
     }
   }
+}
+// A bet never sits on anyone's box, cards or labels, on the pot or the board, or on another bet (as at
+// the table): one that would moves to the nearest clear place on the felt, nearest its player first.
+function fitFeltBets(area, center) {
+  const bets = [...area.querySelectorAll('.layer .bet')];
+  if (!bets.length) return;
+  const A = area.getBoundingClientRect();
+  const F = area.querySelector('.felt')?.getBoundingClientRect();
+  if (!A.width || !F || !F.width) return;
+  const pad = 2;
+  const box = (r) => ({ l: r.left - pad, r: r.right + pad, t: r.top - pad, b: r.bottom + pad });
+  const hit = (a, c) => a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b;
+  const keep = [];
+  const add = (el) => { const r = el.getBoundingClientRect(); if (r.width && r.height) keep.push(box(r)); };
+  area.querySelectorAll('.seat .plate, .seat .fan .card, .seat .foldmark, .seat .made, .seat .eq, .seat .tag, .seat .dbtn').forEach(add);
+  center.querySelectorAll('.pot:not(.ghost), .pot .total, .boards, .meta, .rit-note').forEach(add);
+  const fx = (F.left + F.right) / 2, fy = (F.top + F.bottom) / 2, frx = F.width / 2, fry = F.height / 2;
+  const onFelt = (q) => [[q.l, q.t], [q.r, q.t], [q.l, q.b], [q.r, q.b]].every(([x, y]) => ((x - fx) / frx) ** 2 + ((y - fy) / fry) ** 2 <= 1);
+  const rects = bets.map((b) => b.getBoundingClientRect());
+  const maxR = Math.max(96, (A.width / 100) * 18);
+  bets.forEach((b, i) => {
+    const r = rects[i];
+    const others = rects.filter((_, j) => j !== i).map(box);
+    const at = (dx, dy) => ({ l: r.left + dx, r: r.right + dx, t: r.top + dy, b: r.bottom + dy });
+    const clear = (q) => !keep.some((k) => hit(q, k)) && !others.some((k) => hit(q, k));
+    if (clear(at(0, 0))) return;
+    const o = area.querySelector(`.seat[data-seat="${b.dataset.seat}"] .plate`)?.getBoundingClientRect();
+    const ox = o ? (o.left + o.right) / 2 : fx, oy = o ? (o.top + o.bottom) / 2 : fy;
+    const cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    for (let d = 3; d <= maxR; d += 3) {
+      let best = null;
+      const n = Math.max(24, Math.ceil((2 * Math.PI * d) / 8));
+      for (let k = 0; k < n; k++) {
+        const th = (k / n) * 2 * Math.PI;
+        const dx = d * Math.cos(th), dy = d * Math.sin(th);
+        const q = at(dx, dy);
+        if (!clear(q) || !onFelt(q)) continue;
+        const near = Math.hypot(cx + dx - ox, cy + dy - oy);
+        if (!best || near < best.near) best = { dx, dy, near };
+      }
+      if (best) {
+        b.style.left = `${((cx + best.dx - A.left) / A.width) * 100}%`;
+        b.style.top = `${((cy + best.dy - A.top) / A.height) * 100}%`;
+        rects[i] = b.getBoundingClientRect();
+        return;
+      }
+    }
+  });
 }
 // the layout for a space of this size: upright in a tall one, as on a phone
 export const feltLayout = (w, h) => (w && h && w / h < 0.95 ? 'portrait' : 'wide');

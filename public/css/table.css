@@ -757,6 +757,10 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
   font-size: 11px; line-height: 1.22; color: rgb(235 235 245 / .6); white-space: normal; min-width: 0;
 }
 .table-area.portrait .rtag .rbody > *, .rlist .rtag .rbody > * { white-space: nowrap; }
+/* (and the two best odds of a run at most, as fitRunList keeps them: the seats show everyone's) */
+.table-area.portrait .rtag .rodds > span:nth-child(n+3) { display: none; }
+/* a run with nothing to say yet (still to come) keeps its line's room but shows no empty bar */
+.table-area.portrait .rtag:not(.done):not(.odds), .rlist .rtag:not(.done):not(.odds) { visibility: hidden; }
 /* on a computer, where the tags beside the runs would reach a seat, the same list under the board */
 .center .rlist { display: none; }
 .center.runs-under .rtags { display: none; }

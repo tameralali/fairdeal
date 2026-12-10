@@ -62,6 +62,15 @@ export function spread(weights, a, b, band = 0) {
 // (The table is drawn again on every change, mostly with the same seats: the last few layouts are kept.
 // What comes back is only read, never changed.)
 const LAID = new Map();
+// upright, how much taller the middle is for each run after the first (listed under the board) and
+// each board after the first (one above the other): the seats at the sides keep clear of it
+export const RUN_ROOM = 2.4;
+export const BOARD_ROOM = 6;
+export const middleRoom = (portrait, runs, bpr) => {
+  if (!portrait) return 0;
+  const rows = bpr > 1 && runs === 1 ? bpr : bpr > 1 ? runs : 1;
+  return bpr === 1 ? (runs - 1) * RUN_ROOM : (rows - 1) * BOARD_ROOM;
+};
 export function geometry(n, portrait, holeN, shown = null, extra = 0, opts = {}) {
   const key = JSON.stringify([n, portrait, holeN, shown, extra, opts.wide || false, opts.aspect || null, opts.unitPx || 0]);
   const had = LAID.get(key);

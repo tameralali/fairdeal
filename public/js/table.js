@@ -13,7 +13,7 @@ import * as S from './table-stats.js';
 import * as H from './hand-history.js';
 import * as VC from './voice.js';
 import { boardName, stepLabel } from './game-form.js';
-import { ASPECT, geometry, boardFit } from './felt-layout.js';
+import { ASPECT, geometry, boardFit, middleRoom } from './felt-layout.js';
 
 import { wordmarkHTML } from './brand.js';
 const TIMES = ['', 'once', 'twice', 'three times', 'four times'];
@@ -1063,8 +1063,6 @@ function boardWinners(h) {
   return new Map([...per].map(([i, m]) => [i, [...m.values()].sort((a, b) => b.amount - a.amount)]));
 }
 
-const RUN_ROOM = 2.4;
-const BOARD_ROOM = 6;
 const runCount = (h) => Math.max(1, Math.round((h.boards || [h.board]).length / (h.boardsPerRun || 1)));
 
 // Run more than once on one board: for each run, who won it as soon as its last card is down (the
@@ -1342,10 +1340,7 @@ function renderTable(s) {
   });
   // Upright, the middle is taller when a hand is run more than once (its runs are listed under the
   // board) or dealt on two boards (one above the other): the seats at the sides keep clear of it.
-  const runsN = h ? runCount(h) : 1;
-  const bprN = h ? h.boardsPerRun || 1 : 1;
-  const rowsN = bprN > 1 && runsN === 1 ? bprN : bprN > 1 ? runsN : 1;
-  const extra = !app.portrait || !h ? 0 : bprN === 1 ? (runsN - 1) * RUN_ROOM : (rowsN - 1) * BOARD_ROOM;
+  const extra = h ? middleRoom(app.portrait, runCount(h), h.boardsPerRun || 1) : 0;
   // The seats are laid out for the most cards any game at this table deals (its format's games and its
   // bomb pots'), so the seats and the board keep their places and size when the game changes from
   // hold'em to Omaha and back, not only through a hand.
