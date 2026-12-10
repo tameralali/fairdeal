@@ -1564,7 +1564,7 @@ function renderTable(s) {
   // where the pot is drawn now, so a change in the middle's own layout within a hand (the runs stacked
   // as a runout begins) glides there instead of jumping (fitBoard)
   const potEl = els.center.querySelector('.pot');
-  app.potWas = h && potEl && app.potHand === h.number ? { top: potEl.getBoundingClientRect().top, mid: (potEl.offsetTop - els.center.offsetHeight / 2) / (app.bkShown || 1) } : null;
+  app.potWas = h && potEl && app.potHand === h.number ? { top: potEl.getBoundingClientRect().top, kind: middleKind() } : null;
   app.potHand = h ? h.number : null;
   els.center.innerHTML = centerHTML(s, R);
   fitAll();
@@ -1760,8 +1760,7 @@ function fitBoard() {
   const c = els.center;
   const p = c.querySelector('.pot');
   const au = parseFloat(getComputedStyle(els.area).getPropertyValue('--au')) || els.area.clientWidth / 100;
-  const live = c.getAnimations().some((x) => x.id === 'bk' && x.playState === 'running');
-  if (was && from !== undefined && p && au && Math.abs((p.offsetTop - c.offsetHeight / 2) / ((live ? from : to) || 1) - was.mid) > 2) {
+  if (was && from !== undefined && p && au && middleKind() !== was.kind) {
     // where the pot comes out in the new layout at the size the glide starts from, not moved
     for (const x of c.getAnimations()) if (x.id === 'bk') x.cancel();
     const keep = ['--bk', '--by'].map((k) => c.style.getPropertyValue(k));
@@ -1775,6 +1774,8 @@ function fitBoard() {
   app.bkShown = to;
   app.byShown = toY;
 }
+// what kind of middle is drawn: one board, two, or the runs stacked (and how many), which sets its height
+const middleKind = () => { const b = els.center.querySelector('.boards'); return b ? `${b.className}|${b.style.getPropertyValue('--k')}` : ''; };
 function glideBoard(from, fromY, to, toY) {
   const c = els.center;
   if (!c.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
