@@ -707,7 +707,9 @@ export function feltHTML(rec, R, step, bottomId = null, layout = 'wide') {
       for (let r = 0; r < n; r++) {
         const under = r < n - 1 ? ' stk' : '';
         const c = j < (step.cuts[r] || 0) ? R.boards[r][j] : null;
-        cards += c ? cardHTML(c, under, `--r:${r}`) : `<span class="card slot${under}" aria-hidden="true" style="--r:${r}"></span>`;
+        // the runs still to come in this column: one faint place for all of them (as on the table)
+        if (!c) { cards += `<span class="card slot rest" aria-hidden="true" style="--r:${r};--n:${n - r}"></span>`; break; }
+        cards += cardHTML(c, under, `--r:${r}`);
       }
       grid += `<div class="bcol${multi ? ' multi' : ''}">${cards}</div>`;
     }
@@ -809,6 +811,22 @@ export function fitFelt(root) {
     feltBy = got.by;
   }
   set(feltBk, feltBy);
+  // beside a hand run more than once, a run's tag too tall for its row leaves out its lowest odds,
+  // then the hand, so it never runs into the next run's tag (as on the table)
+  if (!area.classList.contains('portrait')) {
+    const tags = [...center.querySelectorAll('.rtags .rtag')];
+    for (const el of center.querySelectorAll('.rtags .cut')) el.classList.remove('cut');
+    for (let i = 0; i < tags.length - 1; i++) {
+      const room = tags[i + 1].getBoundingClientRect().top - 2;
+      for (let guard = 0; guard < 4 && tags[i].getBoundingClientRect().bottom > room; guard++) {
+        const odds = [...tags[i].querySelectorAll('.rodds > span:not(.cut)')];
+        const hand = tags[i].querySelector('.rhand:not(.cut)');
+        if (odds.length > 1) odds.at(-1).classList.add('cut');
+        else if (hand) hand.classList.add('cut');
+        else break;
+      }
+    }
+  }
 }
 // the layout for a space of this size: upright in a tall one, as on a phone
 export const feltLayout = (w, h) => (w && h && w / h < 0.95 ? 'portrait' : 'wide');

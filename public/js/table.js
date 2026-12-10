@@ -2356,6 +2356,9 @@ function centerHTML(s, R) {
       for (let r = 0; r < n; r++) {
         const c = (boards[r] || [])[j];
         const under = r < n - 1 ? ' stk' : '';
+        // the runs still to come in this column: one faint place for all of them, not one each
+        // (overlapping, those would stripe the felt)
+        if (!c && !boards.slice(r, n).some((b) => b && b[j])) { cards += `<span class="card slot rest" aria-hidden="true" style="--r:${r};--n:${n - r}"></span>`; break; }
         if (!c) { cards += `<span class="card slot${under}" aria-hidden="true" style="--r:${r}"></span>`; continue; }
         const key = `r${r}${j}${c}`;
         const wait = stillToCome(key);

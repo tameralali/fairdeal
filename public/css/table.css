@@ -705,6 +705,7 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
 .board.runs .bcol.multi { height: calc(var(--w) * var(--ratio) + (var(--k) - 1) * var(--off)); }
 .board.runs .bcol .card { position: absolute; left: 0; top: calc(var(--r, 0) * var(--off)); }
 .board.runs .bcol .card.slot { visibility: visible; background: rgba(0, 0, 0, .1); border: 1px solid rgba(255, 255, 255, .07); }
+.board.runs .bcol .card.slot.rest { height: calc(var(--w) * var(--ratio) + (var(--n) - 1) * var(--off)); }
 /* a run still to come shows as a faint place under the cards already down, never over them */
 .board.runs .bcol .card:not(.slot) { z-index: 1; }
 /* a lit card in a stack is lit inside its edge, so the ring never covers the strip of the card above */
