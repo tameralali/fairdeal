@@ -74,6 +74,13 @@
 /* a card not in the winning hand: darker, never see-through (a card under it never shows through) */
 .card.dim { opacity: 1; filter: brightness(.5) saturate(.7); }
 .card.win { box-shadow: 0 0 0 calc(var(--w) * .045) #f3fb9a, 0 0 calc(var(--w) * .28) rgba(243, 251, 154, .55); }
+/* as a result comes in, the winning cards light up and the rest dim over a moment (the table sets
+   marks-in, and --me for how far into it it is) */
+.marks-in .card.win:not(.flip) { animation: lit-in .4s cubic-bezier(.3, .6, .35, 1) both; animation-delay: var(--me, 0ms); }
+.marks-in .card.dim:not(.flip) { animation: dim-in .4s cubic-bezier(.3, .6, .35, 1) both; animation-delay: var(--me, 0ms); }
+@keyframes lit-in { from { box-shadow: 0 0 0 0 rgba(243, 251, 154, 0), 0 0 0 rgba(243, 251, 154, 0); } }
+@keyframes dim-in { from { filter: none; } }
+@media (prefers-reduced-motion: reduce) { .marks-in .card.win, .marks-in .card.dim { animation: none; } }
 
 .vbadge { font: 700 13px/1 var(--ui); white-space: nowrap; }
 .vbadge.ok { color: var(--ok); }

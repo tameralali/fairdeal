@@ -1063,6 +1063,7 @@ function boardWinners(h) {
   return new Map([...per].map(([i, m]) => [i, [...m.values()].sort((a, b) => b.amount - a.amount)]));
 }
 
+const MARK_MS = 400;
 const runCount = (h) => Math.max(1, Math.round((h.boards || [h.board]).length / (h.boardsPerRun || 1)));
 
 // Run more than once on one board: for each run, who won it as soon as its last card is down (the
@@ -1384,6 +1385,14 @@ function renderTable(s) {
   const rot = s.me.seat ?? 0;
   const hp = new Map((h?.players || []).map((p) => [p.seat, p]));
   const R = resultInfo(h);
+  // once a hand's result is in, the cards that won light up and the rest dim over a moment rather than
+  // at once (--me: how far into it, so drawing the table again carries on rather than starting over)
+  if (R.boardUsed.length || R.handCards.size) {
+    if (!app.markIn || app.markIn.hand !== h.number) app.markIn = { hand: h.number, at: Date.now() };
+    const into = Date.now() - app.markIn.at;
+    els.area.classList.toggle('marks-in', into < MARK_MS);
+    els.area.style.setProperty('--me', `${-into}ms`);
+  } else els.area.classList.remove('marks-in');
   // each player's chance of winning the run being dealt, on their seat (a hand run more than once
   // also lists each runout's odds beside it), going to 100% for a run's winner once its cards are down
   const chances = seatOdds(h);
