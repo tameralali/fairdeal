@@ -15,7 +15,8 @@
 .card.face { background: var(--card); color: #2c2c2c; box-shadow: 0 calc(var(--w) * .015) calc(var(--w) * .06) rgba(0, 0, 0, .32); }
 .card svg { display: block; fill: currentColor; }
 .card .ci { position: absolute; left: 9%; top: 6%; width: 34%; display: flex; flex-direction: column; align-items: center; }
-/* Abril Fatface in bold: it has one weight, so the browser thickens it, which is how PokerNow draws its ranks */
+/* Abril Fatface in bold: it has one weight, so the browser thickens it, which is how PokerNow draws its ranks
+   (our copy, Aquarium Fatface, has a shorter tail on its Q, clear of the suit under it) */
 .card .ci b { font: 700 calc(var(--w) * .465)/1 var(--serif); letter-spacing: 0; }
 .card .ci b.r10 { font-size: calc(var(--w) * .4); letter-spacing: -.09em; margin-left: -.08em; }
 .card .ci .su { width: calc(var(--w) * .25); height: calc(var(--w) * .25); margin-top: calc(var(--w) * .015); }
@@ -23,7 +24,7 @@
 /* on the board the number sits further in from the corner, with no small suit */
 .board .card .ci { left: 13.3%; top: 13.8%; }
 .board .card .ci .su { display: none; }
-.board .card .cp { left: 59.5%; top: 69.5%; width: calc(var(--w) * .47); height: calc(var(--w) * .47); }
+.board .card .cp { left: 61%; top: 72%; width: calc(var(--w) * .47); height: calc(var(--w) * .47); }
 /* other players' cards turned face up stay plain white, as on PokerNow */
 [data-deck=classic] .card .ci { left: 5%; top: 4%; width: 30%; }
 [data-deck=classic] .card .ci b { font-size: calc(var(--w) * .34); }
@@ -31,7 +32,7 @@
 [data-deck=classic] .card .ci .su { width: calc(var(--w) * .18); height: calc(var(--w) * .18); }
 [data-deck=classic] .board .card .ci { left: 5%; top: 4%; }
 [data-deck=classic] .board .card .ci .su { display: block; }
-[data-deck=classic] .card .cp, [data-deck=classic] .board .card .cp { left: 55%; top: 56%; width: calc(var(--w) * .58); height: calc(var(--w) * .58); }
+[data-deck=classic] .card .cp, [data-deck=classic] .board .card .cp { left: 58%; top: 59%; width: calc(var(--w) * .58); height: calc(var(--w) * .58); }
 /* two colours (the default, as on PokerNow): red and black. Four colours: diamonds blue, clubs green */
 .card.s-h, .card.s-d { color: #ca413a; }
 .card.s-s, .card.s-c { color: #2c2c2c; }
@@ -69,8 +70,9 @@
   to { opacity: 1; translate: 0 0; scale: 1; }
 }
 .card.flip { animation: flip-in .26s cubic-bezier(.3, .6, .35, 1) both; animation-delay: var(--dd, 0ms); }
-@keyframes flip-in { from { scale: 0 1; filter: brightness(.7); } to { scale: 1 1; filter: none; } }
-.card.dim { filter: brightness(.58) saturate(.7); }
+@keyframes flip-in { from { scale: 0 1; filter: brightness(.7); } to { scale: 1 1; } }
+/* a card not in the winning hand: darker, never see-through (a card under it never shows through) */
+.card.dim { opacity: 1; filter: brightness(.5) saturate(.7); }
 .card.win { box-shadow: 0 0 0 calc(var(--w) * .045) #f3fb9a, 0 0 calc(var(--w) * .28) rgba(243, 251, 154, .55); }
 
 .vbadge { font: 700 13px/1 var(--ui); white-space: nowrap; }

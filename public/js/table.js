@@ -1768,12 +1768,10 @@ function fitBoardNow() {
     const boxes = app.boxes.filter((r) => !r.bet);
     set(was, wasY);
     // the runs overlap a little more where that keeps the cards their size (each covered card's
-    // number and suit still show above the next)
-    // (closer than about a quarter of a card, the covered cards' numbers are drawn a little smaller)
+    // number and suit still show above the next, sized to the strip that shows)
     const k = parseFloat(sr.style.getPropertyValue('--k')) || 2;
     for (let f = 0.5 - 0.05 * k; f > 0.195; f -= 0.01) {
       sr.style.setProperty('--off', `calc(var(--w) * var(--ratio) * ${f.toFixed(2)})`);
-      sr.classList.toggle('tight', f < 0.265);
       if (boardFit({ area: els.area, center: c, boxes, bk: was, by: wasY }) >= was - 0.003) return;
     }
     const got = boardFit({ area: els.area, center: c, boxes, bk: was, by: wasY, shift: true });

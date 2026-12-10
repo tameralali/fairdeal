@@ -1,3 +1,7 @@
+aquarium-fatface-400.woff2 is a Modified Version of Abril Fatface: the tail of its Q is drawn
+shorter, so it clears the suit under a card's number. As this license asks of a Modified Version,
+it has its own name (Aquarium Fatface) and is under the license below.
+
 Copyright (c) 2011, Copyright (c) 2011, TypeTogether (www.type-together.com info@type-together.com), with Reserved Font Names "Abril" and "Abril Fatface"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

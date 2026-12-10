@@ -90,7 +90,7 @@
   transform-origin: 50% 150%;
 }
 /* your own cards once you fold: clearly out of the hand, still easy to read for the rest of it */
-:where(.table-area) .seat.me.folded .fan .card { filter: brightness(.82) saturate(.55); opacity: .9; }
+:where(.table-area) .seat.me.folded .fan .card { filter: brightness(.75) saturate(.55); }
 /* a fold: the cards go face down toward the middle and fade, and the fold mark comes up where they
    were (--te: how far into it the fold is, so drawing the table again does not start it over); your
    own cards stay, darkening */

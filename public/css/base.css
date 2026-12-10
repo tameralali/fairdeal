@@ -1,4 +1,4 @@
-@font-face { font-family: 'Abril Fatface'; font-weight: 400; font-display: swap; src: url('/fonts/abril-fatface-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Aquarium Fatface'; font-weight: 400; font-display: swap; src: url('/fonts/aquarium-fatface-400.woff2') format('woff2'); }
 /* Inter stands in for Apple's SF Pro where the system does not have it */
 @font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('/fonts/inter-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-weight: 500; font-display: swap; src: url('/fonts/inter-latin-500-normal.woff2') format('woff2'); }
@@ -45,7 +45,7 @@
   --ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --num: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   /* the card faces and the name of the club */
-  --serif: 'Abril Fatface', 'Bodoni 72', Didot, Georgia, 'Times New Roman', serif;
+  --serif: 'Aquarium Fatface', 'Bodoni 72', Didot, Georgia, 'Times New Roman', serif;
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   --r-sm: 8px;
   --r-md: 11px;

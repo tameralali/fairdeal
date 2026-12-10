@@ -705,16 +705,21 @@ body:not(.pn) .pvote .pv-slim { white-space: normal; text-align: center; font-si
 .board.runs .bcol.multi { height: calc(var(--w) * var(--ratio) + (var(--k) - 1) * var(--off)); }
 .board.runs .bcol .card { position: absolute; left: 0; top: calc(var(--r, 0) * var(--off)); }
 .board.runs .bcol .card.slot { visibility: visible; background: rgba(0, 0, 0, .1); border: 1px solid rgba(255, 255, 255, .07); }
-/* a card with another run's card over it shows its number with the suit beside it, at the top */
-.board.runs .card.stk .ci { top: 4.5%; left: 8%; width: auto; flex-direction: row; align-items: flex-start; gap: calc(var(--w) * .035); }
-.board.runs .card.stk .ci b { font-size: calc(var(--w) * .4); }
-.board.runs .card.stk .ci b.r10 { font-size: calc(var(--w) * .34); }
-.board.runs .card.stk .ci .su { display: block; width: calc(var(--w) * .22); height: calc(var(--w) * .22); margin-top: calc(var(--w) * .05); }
-/* runs overlapping closer, to keep the cards their size where room is short (fitBoard): smaller */
-.boards.stackruns.tight .board.runs .card.stk .ci { top: 2.5%; }
-.boards.stackruns.tight .board.runs .card.stk .ci b { font-size: calc(var(--w) * .3); }
-.boards.stackruns.tight .board.runs .card.stk .ci b.r10 { font-size: calc(var(--w) * .26); }
-.boards.stackruns.tight .board.runs .card.stk .ci .su { width: calc(var(--w) * .17); height: calc(var(--w) * .17); margin-top: calc(var(--w) * .035); }
+/* a run still to come shows as a faint place under the cards already down, never over them */
+.board.runs .bcol .card:not(.slot) { z-index: 1; }
+/* a lit card in a stack is lit inside its edge, so the ring never covers the strip of the card above */
+.board.runs .card.win { box-shadow: inset 0 0 0 calc(var(--w) * .045) #f3fb9a, 0 calc(var(--w) * .015) calc(var(--w) * .06) rgba(0, 0, 0, .32); }
+/* a card with another run's card over it shows its number with the suit beside it, at the top, sized
+   to the strip of it that shows (--off, which fitBoard can make closer): the number's top as far from
+   the card's edge as its left side is, the number about midway down the strip, and the Q's tail clear
+   of the card over it */
+.board.runs .card.stk { --ix: calc(var(--off) * .833); }
+.board.runs .card.stk .ci { top: calc(var(--off) * .0565); left: max(calc(var(--off) * .17), calc(var(--w) * .06)); width: auto; flex-direction: row; align-items: flex-start; gap: calc(var(--ix) * .09); }
+.board.runs .card.stk .ci b { font-size: var(--ix); }
+.board.runs .card.stk .ci b.r10 { font-size: calc(var(--ix) * .85); margin-left: 0; }
+.board.runs .card.stk .ci .su { display: block; width: calc(var(--ix) * .55); height: calc(var(--ix) * .55); margin-top: calc(var(--ix) * .125); }
+/* the classic deck's big middle suit sits high: on a covered card it sits lower, clear of the strip */
+[data-deck=classic] .board.runs .card.stk .cp { top: 67.5%; }
 /* beside each run's row: its number, then its winner and their hand, or each player's odds until its
    cards are all down */
 .rtags { position: absolute; right: calc(100% + var(--u) * 1.1); top: 0; width: calc(var(--u) * 13); height: 100%; }
